@@ -30,7 +30,7 @@ npm start
 
 仓库根目录已提供 `render.yaml`。在 Render 使用 Blueprint 创建服务即可；也可手动创建 Node Web Service：
 
-- Build Command: `npm ci && npm run build`
+- Build Command: `npm ci --include=dev && npm run build`
 - Start Command: `npm start`
 - Health Check Path: `/healthz`
 
