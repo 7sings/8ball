@@ -30,16 +30,20 @@ app.innerHTML = `
       </header>
 
       <div class="table-wrap">
-        <div class="table-stage"><canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas></div>
-        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉击球</span><strong id="power-value">0%</strong></div>
-        <div class="spin-control">
-          <span>母球击点</span>
-          <button class="spin-ball" id="spin-ball" aria-label="选择母球击点"><i id="spin-marker"></i></button>
-          <small id="spin-label">中心球</small>
-          <button class="spin-reset" id="spin-reset">复位</button>
+        <div class="table-stage">
+          <canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas>
+          <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
         </div>
-        <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
-        <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
+        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉击球</span><strong id="power-value">0%</strong></div>
+        <div class="precision-controls" aria-label="击球精细控制">
+          <div class="spin-control">
+            <span>母球击点</span>
+            <button class="spin-ball" id="spin-ball" aria-label="选择母球击点"><i id="spin-marker"></i></button>
+            <small id="spin-label">中心球</small>
+            <button class="spin-reset" id="spin-reset">复位</button>
+          </div>
+          <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
+        </div>
       </div>
 
       <footer class="control-bar">
