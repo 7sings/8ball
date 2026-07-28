@@ -1,5 +1,16 @@
 # 评审与视觉还原记录
 
+## 2026-07-28 / Cloudflare 分支迁移
+
+- 新建 `deploy/cloudflare` 分支，`main` 继续作为 Render/Node 部署基线。
+- 使用 Worker Static Assets 统一承载 Vite 前端和动态路由。
+- 每个房间映射到 SQLite-backed `PoolRoom` Durable Object，权威快照持久化到 Durable Object Storage。
+- WebSocket 改用 Hibernation API；浏览器应用层心跳由 auto-response 处理，不唤醒房间业务代码。
+- 建房改为 `POST /api/rooms`，随后连接 `/ws/{roomCode}`；协议版本升级为 5。
+- 服务端校验后直接广播正式 `shot`，移除 `shot-prepare/shot-ready` 额外往返，同时保留“未获服务端确认不本地开杆”。
+- Wrangler dry-run 正确识别 `ROOMS` 与 `ASSETS` bindings。
+- 本地双客户端烟测通过：两人加入、错误回合拒绝、合法击球双端广播、最终快照双端收敛。
+
 ## Pass 2 视觉还原
 
 ### 2026-07-28 / 素材包体验优化

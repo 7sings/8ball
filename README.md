@@ -18,31 +18,50 @@ npm install
 npm run dev
 ```
 
-访问 `http://localhost:8088`。生产构建验证：
+访问 `http://localhost:8787`。该命令会先构建 Vite 前端，再启动本地 Cloudflare Worker、Durable Objects 和静态资源服务。
 
-开发命令启用了 Vite HMR：修改 `src/` 下的前端代码会在浏览器中热更新；修改 `server.mjs` 时 Node watch 会自动重启服务。服务端重启会清空当前内存房间，需要重新创建房间。
+仅调试前端样式、无需联网房间时，可使用 Vite HMR：
+
+```bash
+npm run dev:web
+```
+
+完整验证：
 
 ```bash
 npm run check
 npm run build
-npm start
+npm run smoke:cloudflare -- http://127.0.0.1:8787
 ```
 
-## Render 部署
+烟测命令需要在另一个终端保持 `npm run dev` 运行，会验证建房、双人加入、错误回合拒绝、合法击球广播和最终快照同步。
 
-仓库根目录已提供 `render.yaml`。在 Render 使用 Blueprint 创建服务即可；也可手动创建 Node Web Service：
+## Cloudflare 部署
 
-- Build Command: `npm ci --include=dev && npm run build`
-- Start Command: `npm start`
-- Health Check Path: `/healthz`
+当前分支使用以下 Cloudflare 架构：
 
-服务端口优先级为 `PORT > APP_PORT > 8088`。Render 会自动注入 `PORT`；本地需要其他端口时可运行：
+- Worker Static Assets 托管 Vite 构建产物。
+- `POST /api/rooms` 创建六位房间码。
+- `/ws/{roomCode}` 建立 WebSocket。
+- 每个房间映射到独立的 SQLite-backed Durable Object。
+- WebSocket Hibernation 保持空闲连接，同时避免空闲期间持续占用计算时长。
+- 房间无连接六小时后自动清理状态。
+
+首次部署：
 
 ```bash
-APP_PORT=9000 npm run dev
+npx wrangler login
+npm run deploy
 ```
 
-前端静态文件和 WebSocket 房间共用一个 Node 进程，适合免费实例。房间状态仅保存在内存中，因此免费实例休眠、重启或重新部署后，现有房间会失效。当前版本没有账户、数据库与断线续局功能。
+`wrangler.jsonc` 已包含 Worker Assets、Durable Object binding 和 SQLite migration。部署完成后可直接使用 `workers.dev` 域名，也可在 Cloudflare Dashboard 为 Worker 绑定自定义域名。
+
+分支约定：
+
+- `main`：Render/Node 版本。
+- `deploy/cloudflare`：Cloudflare Worker + Durable Objects 版本。
+
+详细步骤见 [CLOUDFLARE.md](./CLOUDFLARE.md)。
 
 ## 操作
 

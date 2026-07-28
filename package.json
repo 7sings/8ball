@@ -4,20 +4,24 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "NODE_ENV=development node --watch-path=server.mjs --watch-preserve-output server.mjs",
+    "dev": "npm run build && wrangler dev",
+    "dev:web": "vite --host 0.0.0.0",
     "build": "vite build",
-    "start": "NODE_ENV=production node server.mjs",
-    "check": "tsc --noEmit"
+    "start": "npm run dev",
+    "check": "npm run check:web && npm run check:worker",
+    "check:web": "tsc --noEmit",
+    "check:worker": "tsc -p tsconfig.worker.json --noEmit",
+    "deploy": "npm run check && npm run build && wrangler deploy",
+    "smoke:cloudflare": "node scripts/cloudflare-smoke.mjs"
   },
   "engines": {
     "node": ">=20"
   },
-  "dependencies": {
-    "express": "^5.1.0",
-    "ws": "^8.18.3"
-  },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260728.1",
     "typescript": "^5.8.3",
-    "vite": "^7.0.6"
+    "vite": "^7.0.6",
+    "wrangler": "^4.114.0",
+    "ws": "^8.21.1"
   }
 }

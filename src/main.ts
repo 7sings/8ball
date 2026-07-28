@@ -6,7 +6,7 @@ import { drawTable, type AimState } from './game/render';
 import { createGameState, remainingFor, resolveShot } from './game/rules';
 import type { Ball, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
-const PROTOCOL_VERSION = 4;
+const PROTOCOL_VERSION = 5;
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing app root');
@@ -67,7 +67,7 @@ app.innerHTML = `
   </section>
 
   <section class="overlay waiting hidden" id="waiting">
-    <div class="dialog compact"><span class="loader"></span><h2>等待对手加入</h2><p>房间码</p><button class="room-code" id="room-code-display" title="点击复制"></button><small>免费服务器休眠后首次连接可能需要约一分钟</small><button class="secondary" id="cancel-wait">取消</button></div>
+    <div class="dialog compact"><span class="loader"></span><h2>等待对手加入</h2><p>房间码</p><button class="room-code" id="room-code-display" title="点击复制"></button><small>房间运行在 Cloudflare 边缘网络，分享房间码即可加入</small><button class="secondary" id="cancel-wait">取消</button></div>
   </section>
 
   <section class="overlay hidden" id="rules-modal">
@@ -100,6 +100,8 @@ let pointerActive = false;
 let beforeShot: Ball[] = [];
 let authoritativeShot = true;
 let socket: WebSocket | null = null;
+let connectionTimer = 0;
+let socketHeartbeatTimer = 0;
 let roomCode = '';
 let lastShotId = '';
 let pendingShotId = '';
@@ -405,30 +407,77 @@ function showResult() {
   (byId('play-again') as HTMLButtonElement).disabled = mode === 'online' && localPlayerIndex !== 0;
 }
 
-function connect(action: 'create' | 'join') {
+async function connect(action: 'create' | 'join') {
   closeSocket();
+  setConnecting(true);
   connectionLost = false;
-  elements.lobbyStatus.textContent = '正在连接房间服务…';
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  socket = new WebSocket(`${protocol}//${location.host}/ws`);
-  socket.addEventListener('open', () => {
-    connectionLost = false;
-    send({ type: action, protocolVersion: PROTOCOL_VERSION, nickname: (byId('nickname') as HTMLInputElement).value, code: (byId('room-code') as HTMLInputElement).value });
-  });
-  socket.addEventListener('message', (event) => handleNetworkMessage(JSON.parse(String(event.data))));
-  socket.addEventListener('close', () => {
-    if (mode === 'online') {
-      connectionLost = true;
-      updateHud();
-      flashStatus('网络连接已断开，请返回大厅重新进入房间');
+  elements.lobbyStatus.textContent = action === 'create' ? '正在创建边缘房间…' : '正在连接边缘房间…';
+  const nickname = (byId('nickname') as HTMLInputElement).value.trim() || '球友';
+  let code = (byId('room-code') as HTMLInputElement).value.trim().toUpperCase();
+
+  try {
+    if (action === 'create') {
+      const response = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ protocolVersion: PROTOCOL_VERSION }),
+      });
+      const payload = await response.json() as { code?: string; message?: string };
+      if (!response.ok || !payload.code) throw new Error(payload.message || '创建房间失败');
+      code = payload.code;
+    } else if (!/^[A-F0-9]{6}$/.test(code)) {
+      throw new Error('请输入有效的 6 位房间码');
     }
-  });
-  socket.addEventListener('error', () => { elements.lobbyStatus.textContent = '连接失败，请稍后重试'; });
+
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const endpoint = `${protocol}//${location.host}/ws/${code}?nickname=${encodeURIComponent(nickname)}&protocolVersion=${PROTOCOL_VERSION}`;
+    const nextSocket = new WebSocket(endpoint);
+    socket = nextSocket;
+    connectionTimer = window.setTimeout(() => {
+      if (socket !== nextSocket || nextSocket.readyState === WebSocket.OPEN) return;
+      closeSocket();
+      elements.lobbyStatus.textContent = '连接房间超时，请检查网络后重试';
+    }, 8000);
+    nextSocket.addEventListener('open', () => {
+      if (socket !== nextSocket) return;
+      clearConnectionTimer();
+      connectionLost = false;
+      socketHeartbeatTimer = window.setInterval(() => {
+        if (socket === nextSocket && nextSocket.readyState === WebSocket.OPEN) nextSocket.send('ping');
+      }, 20000);
+    });
+    nextSocket.addEventListener('message', (event) => {
+      const raw = String(event.data);
+      if (raw === 'pong') return;
+      try { handleNetworkMessage(JSON.parse(raw) as Record<string, unknown>); } catch { /* ignore malformed room messages */ }
+    });
+    nextSocket.addEventListener('close', () => {
+      if (socket !== nextSocket) return;
+      socket = null;
+      clearConnectionTimer();
+      clearSocketHeartbeat();
+      setConnecting(false);
+      if (mode === 'online') {
+        connectionLost = true;
+        updateHud();
+        flashStatus('网络连接已断开，请返回大厅重新进入房间');
+      }
+    });
+    nextSocket.addEventListener('error', () => {
+      if (socket !== nextSocket) return;
+      elements.lobbyStatus.textContent = '连接失败，请稍后重试';
+      setConnecting(false);
+    });
+  } catch (error) {
+    setConnecting(false);
+    elements.lobbyStatus.textContent = error instanceof Error ? error.message : '连接失败，请稍后重试';
+  }
 }
 
 function handleNetworkMessage(message: Record<string, unknown>) {
-  if (message.type === 'error') { elements.lobbyStatus.textContent = String(message.message); closeSocket(); return; }
+  if (message.type === 'error') { elements.lobbyStatus.textContent = String(message.message); setConnecting(false); closeSocket(); return; }
   if (message.type === 'joined') {
+    setConnecting(false);
     localPlayerIndex = Number(message.playerIndex);
     applyRoom(message.room as RoomPayload);
     beginGame('online');
@@ -448,10 +497,6 @@ function handleNetworkMessage(message: Record<string, unknown>) {
     if (shooterIndex === localPlayerIndex || shooterIndex !== game.turnIndex || physics.isMoving()) return;
     if (message.active === false) aim = { point: null, power: 0, enabled: false };
     else aim = { point: message.point as Vec2, power: Number(message.power), enabled: true };
-    return;
-  }
-  if (message.type === 'shot-prepare') {
-    send({ type: 'shot-ready', shotId: String(message.shotId) });
     return;
   }
   if (message.type === 'shot') {
@@ -502,7 +547,30 @@ function send(payload: Record<string, unknown>) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
 }
 
-function closeSocket() { clearPendingShot(); if (socket) socket.close(); socket = null; }
+function clearConnectionTimer() {
+  if (connectionTimer) window.clearTimeout(connectionTimer);
+  connectionTimer = 0;
+}
+
+function clearSocketHeartbeat() {
+  if (socketHeartbeatTimer) window.clearInterval(socketHeartbeatTimer);
+  socketHeartbeatTimer = 0;
+}
+
+function setConnecting(value: boolean) {
+  (byId('create-room') as HTMLButtonElement).disabled = value;
+  (byId('join-room') as HTMLButtonElement).disabled = value;
+}
+
+function closeSocket() {
+  clearPendingShot();
+  clearConnectionTimer();
+  clearSocketHeartbeat();
+  setConnecting(false);
+  const activeSocket = socket;
+  socket = null;
+  activeSocket?.close();
+}
 
 function returnToLobby() {
   closeSocket(); mode = null; connectionLost = false; pointerActive = false; aim = { point: null, power: 0, enabled: false };
@@ -510,8 +578,8 @@ function returnToLobby() {
 }
 
 document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => button.addEventListener('click', () => beginGame(button.dataset.mode as GameMode)));
-byId('create-room').addEventListener('click', () => connect('create'));
-byId('join-room').addEventListener('click', () => connect('join'));
+byId('create-room').addEventListener('click', () => { void connect('create'); });
+byId('join-room').addEventListener('click', () => { void connect('join'); });
 byId('rules-button').addEventListener('click', () => elements.rules.classList.remove('hidden'));
 byId('sound-button').textContent = poolAudio.isEnabled() ? '声音开' : '声音关';
 byId('sound-button').addEventListener('click', () => {
