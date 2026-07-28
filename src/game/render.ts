@@ -19,12 +19,39 @@ export const drawTable = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: Aim
   roundedRect(ctx, 4, 4, TABLE.width - 8, TABLE.height - 8, 38);
   ctx.fillStyle = wood; ctx.fill();
   ctx.strokeStyle = '#d89d63'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.save();
+  roundedRect(ctx, 8, 8, TABLE.width - 16, TABLE.height - 16, 34);
+  ctx.clip();
+  ctx.globalAlpha = .13;
+  ctx.strokeStyle = '#f7c38d';
+  ctx.lineWidth = 1;
+  for (let offset = -TABLE.height; offset < TABLE.width + TABLE.height; offset += 28) {
+    ctx.beginPath();
+    ctx.moveTo(offset, 0);
+    ctx.bezierCurveTo(offset + 26, TABLE.height * .28, offset - 18, TABLE.height * .68, offset + 12, TABLE.height);
+    ctx.stroke();
+  }
+  ctx.restore();
 
   roundedRect(ctx, 34, 34, TABLE.width - 68, TABLE.height - 68, 28);
   const cloth = ctx.createRadialGradient(TABLE.centerX, TABLE.centerY, 50, TABLE.centerX, TABLE.centerY, 600);
   cloth.addColorStop(0, '#0ca45a'); cloth.addColorStop(1, '#056a3d');
   ctx.fillStyle = cloth; ctx.fill();
   ctx.strokeStyle = '#0c3828'; ctx.lineWidth = 18; ctx.stroke();
+  ctx.save();
+  roundedRect(ctx, 43, 43, TABLE.width - 86, TABLE.height - 86, 19);
+  ctx.strokeStyle = 'rgba(90,255,164,.34)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.globalAlpha = .055;
+  ctx.strokeStyle = '#d9fff0';
+  ctx.lineWidth = 1;
+  for (let x = TABLE.left; x <= TABLE.right; x += 22) {
+    ctx.beginPath(); ctx.moveTo(x, TABLE.top); ctx.lineTo(x + 80, TABLE.bottom); ctx.stroke();
+  }
+  ctx.restore();
+
+  drawRailSights(ctx);
 
   POCKETS.forEach((pocket) => {
     const shade = ctx.createRadialGradient(pocket.x - 5, pocket.y - 5, 2, pocket.x, pocket.y, TABLE.pocketRadius + 3);
@@ -42,6 +69,22 @@ export const drawTable = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: Aim
   balls.filter((ball) => ball.active).sort((a, b) => a.id === 0 ? 1 : b.id === 0 ? -1 : 0).forEach((ball) => drawBall(ctx, ball));
 };
 
+const drawRailSights = (ctx: CanvasRenderingContext2D) => {
+  const horizontal = [TABLE.left + 105, TABLE.centerX, TABLE.right - 105];
+  const vertical = [TABLE.top + 150, TABLE.centerY - 150, TABLE.centerY + 150, TABLE.bottom - 150];
+  ctx.save();
+  ctx.fillStyle = '#d7d3cb';
+  ctx.strokeStyle = '#5b3a28';
+  ctx.lineWidth = 1.2;
+  const sight = (x: number, y: number) => {
+    ctx.beginPath(); ctx.arc(x, y, 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x - 1.2, y - 1.3, 1.1, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.fillStyle = '#d7d3cb';
+  };
+  horizontal.forEach((x) => { sight(x, 19); sight(x, TABLE.height - 19); });
+  vertical.forEach((y) => { sight(19, y); sight(TABLE.width - 19, y); });
+  ctx.restore();
+};
+
 const drawAim = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: AimState) => {
   const cue = balls.find((ball) => ball.id === 0 && ball.active);
   if (!cue || !aim.point) return;
@@ -49,16 +92,98 @@ const drawAim = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: AimState) =>
   const dy = aim.point.y - cue.y;
   const length = Math.hypot(dx, dy) || 1;
   const nx = dx / length, ny = dy / length;
+  const prediction = predictAim(cue, balls, { x: nx, y: ny });
   ctx.save();
-  ctx.setLineDash([10, 9]); ctx.strokeStyle = 'rgba(255,255,255,.82)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(cue.x + nx * 18, cue.y + ny * 18); ctx.lineTo(cue.x + nx * 480, cue.y + ny * 480); ctx.stroke();
+  const guide = ctx.createLinearGradient(cue.x, cue.y, prediction.point.x, prediction.point.y);
+  guide.addColorStop(0, 'rgba(255,255,255,.95)');
+  guide.addColorStop(.72, 'rgba(115,230,255,.86)');
+  guide.addColorStop(1, 'rgba(115,230,255,.2)');
+  ctx.setLineDash([11, 8]); ctx.strokeStyle = guide; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(cue.x + nx * (TABLE.ballRadius + 5), cue.y + ny * (TABLE.ballRadius + 5)); ctx.lineTo(prediction.point.x, prediction.point.y); ctx.stroke();
   ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.arc(prediction.point.x, prediction.point.y, TABLE.ballRadius + 2, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(99,224,255,.12)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(153,241,255,.85)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  if (prediction.ball) {
+    const hitDx = prediction.ball.x - prediction.point.x;
+    const hitDy = prediction.ball.y - prediction.point.y;
+    const hitLength = Math.hypot(hitDx, hitDy) || 1;
+    const hitNx = hitDx / hitLength;
+    const hitNy = hitDy / hitLength;
+    const projectionLength = 80 + aim.power * 130;
+    ctx.setLineDash([8, 7]);
+    ctx.strokeStyle = 'rgba(255,211,88,.9)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(prediction.ball.x + hitNx * (TABLE.ballRadius + 3), prediction.ball.y + hitNy * (TABLE.ballRadius + 3));
+    ctx.lineTo(prediction.ball.x + hitNx * projectionLength, prediction.ball.y + hitNy * projectionLength);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(prediction.ball.x, prediction.ball.y, TABLE.ballRadius + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,211,88,.72)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
   const pull = 32 + aim.power * 78;
-  ctx.strokeStyle = '#d8b48b'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,.38)'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cue.x - nx * pull, cue.y - ny * pull); ctx.lineTo(cue.x - nx * (pull + 150), cue.y - ny * (pull + 150)); ctx.stroke();
+  const cueGradient = ctx.createLinearGradient(cue.x - nx * pull, cue.y - ny * pull, cue.x - nx * (pull + 150), cue.y - ny * (pull + 150));
+  cueGradient.addColorStop(0, '#f0ddbd'); cueGradient.addColorStop(.7, '#b66a32'); cueGradient.addColorStop(1, '#392318');
+  ctx.strokeStyle = cueGradient; ctx.lineWidth = 7;
   ctx.beginPath(); ctx.moveTo(cue.x - nx * pull, cue.y - ny * pull); ctx.lineTo(cue.x - nx * (pull + 125), cue.y - ny * (pull + 125)); ctx.stroke();
   ctx.strokeStyle = '#49301d'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(cue.x - nx * (pull + 90), cue.y - ny * (pull + 90)); ctx.lineTo(cue.x - nx * (pull + 125), cue.y - ny * (pull + 125)); ctx.stroke();
   ctx.restore();
+};
+
+const predictAim = (cue: Ball, balls: Ball[], direction: Vec2) => {
+  const radius = TABLE.ballRadius * 2;
+  let distance = Number.POSITIVE_INFINITY;
+  let hitBall: Ball | null = null;
+
+  for (const ball of balls) {
+    if (!ball.active || ball.id === 0) continue;
+    const offsetX = ball.x - cue.x;
+    const offsetY = ball.y - cue.y;
+    const projection = offsetX * direction.x + offsetY * direction.y;
+    if (projection <= 0) continue;
+    const perpendicularSquared = offsetX * offsetX + offsetY * offsetY - projection * projection;
+    if (perpendicularSquared > radius * radius) continue;
+    const entry = projection - Math.sqrt(Math.max(0, radius * radius - perpendicularSquared));
+    if (entry > 0 && entry < distance) {
+      distance = entry;
+      hitBall = ball;
+    }
+  }
+
+  const minX = TABLE.left + TABLE.ballRadius;
+  const maxX = TABLE.right - TABLE.ballRadius;
+  const minY = TABLE.top + TABLE.ballRadius;
+  const maxY = TABLE.bottom - TABLE.ballRadius;
+  const railDistances = [
+    direction.x > 0 ? (maxX - cue.x) / direction.x : Number.POSITIVE_INFINITY,
+    direction.x < 0 ? (minX - cue.x) / direction.x : Number.POSITIVE_INFINITY,
+    direction.y > 0 ? (maxY - cue.y) / direction.y : Number.POSITIVE_INFINITY,
+    direction.y < 0 ? (minY - cue.y) / direction.y : Number.POSITIVE_INFINITY,
+  ].filter((value) => value > 0);
+  const railDistance = Math.min(...railDistances);
+  if (railDistance < distance) {
+    distance = railDistance;
+    hitBall = null;
+  }
+  if (!Number.isFinite(distance)) distance = 520;
+  return {
+    point: { x: cue.x + direction.x * distance, y: cue.y + direction.y * distance },
+    ball: hitBall,
+  };
 };
 
 const drawBall = (ctx: CanvasRenderingContext2D, ball: Ball) => {

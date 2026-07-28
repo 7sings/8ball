@@ -29,8 +29,8 @@ app.innerHTML = `
       </header>
 
       <div class="table-wrap">
-        <canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas>
-        <div class="power-meter" aria-hidden="true"><i id="power-fill"></i><span>力度</span></div>
+        <div class="table-stage"><canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas></div>
+        <div class="power-meter" aria-hidden="true"><i id="power-fill"></i><span>力度</span><strong id="power-value">0%</strong></div>
         <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
       </div>
 
@@ -87,7 +87,7 @@ const context: CanvasRenderingContext2D = maybeContext;
 const elements = {
   lobby: byId('lobby'), waiting: byId('waiting'), rules: byId('rules-modal'), result: byId('result-modal'),
   statusTitle: byId('status-title'), statusMessage: byId('status-message'), turn: byId('turn-label'),
-  ballInHand: byId('ball-in-hand'), power: byId('power-fill'), lobbyStatus: byId('lobby-status'),
+  ballInHand: byId('ball-in-hand'), power: byId('power-fill'), powerValue: byId('power-value'), lobbyStatus: byId('lobby-status'),
 };
 
 let mode: GameMode | null = null;
@@ -265,7 +265,18 @@ function clearPendingShot() {
 
 function pointFromEvent(event: PointerEvent): Vec2 {
   const rect = canvas.getBoundingClientRect();
-  return { x: (event.clientX - rect.left) * TABLE.width / rect.width, y: (event.clientY - rect.top) * TABLE.height / rect.height };
+  const viewX = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  const viewY = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+  if (window.matchMedia('(min-width: 900px) and (orientation: landscape)').matches) {
+    return { x: (1 - viewY) * TABLE.width, y: viewX * TABLE.height };
+  }
+  return { x: viewX * TABLE.width, y: viewY * TABLE.height };
+}
+
+function setPower(power: number) {
+  const normalized = Math.min(1, Math.max(0, power));
+  elements.power.style.setProperty('--power', String(normalized));
+  elements.powerValue.textContent = `${Math.round(normalized * 100)}%`;
 }
 
 function syncAim(force = false) {
@@ -303,7 +314,9 @@ canvas.addEventListener('pointermove', (event) => {
   if (!cue) return;
   const distance = Math.hypot(point.x - cue.x, point.y - cue.y);
   aim = { point, power: Math.min(1, Math.max(.08, distance / 560)), enabled: true };
-  elements.power.style.height = `${aim.power * 100}%`;
+  setPower(aim.power);
+  elements.statusTitle.textContent = `击球力度 ${Math.round(aim.power * 100)}%`;
+  elements.statusMessage.textContent = '松开击球 · 移回白球可取消';
   syncAim();
 });
 
@@ -317,19 +330,21 @@ const releasePointer = (event: PointerEvent) => {
   const length = Math.hypot(dx, dy);
   const power = aim.power;
   aim = { point: null, power: 0, enabled: false };
-  elements.power.style.height = '0%';
+  setPower(0);
   syncAim(true);
   if (length > 14) {
     const shotSpeed = PHYSICS.maxShotSpeed * (0.06 + 0.94 * Math.pow(power, 1.35));
+    navigator.vibrate?.(Math.round(6 + power * 10));
     startShot({ x: dx / length * shotSpeed, y: dy / length * shotSpeed });
-  }
+  } else updateHud();
 };
 canvas.addEventListener('pointerup', releasePointer);
 canvas.addEventListener('pointercancel', () => {
   pointerActive = false;
   aim = { point: null, power: 0, enabled: false };
-  elements.power.style.height = '0%';
+  setPower(0);
   syncAim(true);
+  updateHud();
 });
 
 function updateHud() {
