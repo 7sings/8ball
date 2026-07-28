@@ -2,7 +2,7 @@ import WebSocket from 'ws';
 
 const baseUrl = (process.argv[2] || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const wsBaseUrl = baseUrl.replace(/^http/, 'ws');
-const protocolVersion = 5;
+const protocolVersion = 8;
 
 const roomResponse = await fetch(`${baseUrl}/api/rooms`, {
   method: 'POST',
@@ -62,6 +62,7 @@ second.socket.send(JSON.stringify({
   shotId: 'wrong-turn',
   timestamp: Date.now(),
   velocity: { x: 0, y: 300 },
+  contact: { x: 0.25, y: -0.35 },
 }));
 const rejection = await second.next((message) => message.type === 'shot-rejected');
 
@@ -71,6 +72,7 @@ first.socket.send(JSON.stringify({
   shotId: legalShotId,
   timestamp: Date.now(),
   velocity: { x: 0, y: 300 },
+  contact: { x: 0.25, y: -0.35 },
 }));
 const [firstShot, secondShot] = await Promise.all([
   first.next((message) => message.type === 'shot' && message.shotId === legalShotId),
@@ -84,7 +86,13 @@ const snapshot = {
     y: 160 + Math.floor(id / 4) * 120,
     vx: 0,
     vy: 0,
-    rotation: 0,
+    wx: 0,
+    wy: 0,
+    wz: 0,
+    qx: 0,
+    qy: 0,
+    qz: 0,
+    qw: 1,
     active: true,
   })),
   game: {
@@ -113,4 +121,5 @@ console.log(JSON.stringify({
   playerIndexes: [firstJoined.playerIndex, secondJoined.playerIndex],
   wrongTurnRejected: rejection.message,
   shotBroadcastToBoth: firstShot.shotId === secondShot.shotId,
+  cueContactSynced: firstShot.contact.x === 0.25 && secondShot.contact.y === -0.35,
 }));

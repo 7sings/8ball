@@ -41,7 +41,7 @@ export const resolveShot = (current: GameState, shot: ShotRecord, ballsBefore: B
         isBreak: false,
         winner: null,
         foul: null,
-        message: count > 0 ? `本杆打进 ${count} 颗目标球` : cuePocketed ? '白球已复位，可继续练习' : '继续调整角度和力度',
+        message: count > 0 ? `本杆打进 ${count} 颗目标球` : cuePocketed ? '白球已复位，可继续练习' : '继续调整角度、击点和力度',
       },
       respotEight: eightPocketed,
       respotCue: cuePocketed,

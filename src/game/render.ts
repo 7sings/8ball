@@ -1,4 +1,6 @@
 import { BALL_COLORS, POCKETS, TABLE } from './constants';
+import { ballAtlas, BALL_SPRITE_FRAMES } from './ball-assets';
+import { drawBallSurface } from './ball-surface';
 import type { Ball, Vec2 } from './types';
 
 export interface AimState {
@@ -188,27 +190,22 @@ const predictAim = (cue: Ball, balls: Ball[], direction: Vec2) => {
 
 const drawBall = (ctx: CanvasRenderingContext2D, ball: Ball) => {
   const r = TABLE.ballRadius;
+  const frame = BALL_SPRITE_FRAMES[ball.id];
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,.48)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 4;
   ctx.beginPath(); ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2);
   ctx.fillStyle = BALL_COLORS[ball.id]; ctx.fill();
   ctx.shadowColor = 'transparent';
-  if (ball.id >= 9) {
-    ctx.save(); ctx.translate(ball.x, ball.y); ctx.rotate(ball.rotation); ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#f6f0df'; ctx.fillRect(-r, -r, r * 2, r * .68); ctx.fillRect(-r, r * .32, r * 2, r * .68); ctx.restore();
+  const surfaceDrawn = drawBallSurface(ctx, ball, r);
+  if (!surfaceDrawn && frame && ballAtlas.complete && ballAtlas.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(ballAtlas, frame.x, frame.y, frame.size, frame.size, ball.x - r, ball.y - r, r * 2, r * 2);
+    ctx.restore();
   }
-  const shineX = ball.x + Math.cos(ball.rotation) * r * .28;
-  const shineY = ball.y + Math.sin(ball.rotation) * r * .28 - r * .18;
-  const shine = ctx.createRadialGradient(shineX, shineY, 1, ball.x, ball.y, r);
-  shine.addColorStop(0, 'rgba(255,255,255,.75)'); shine.addColorStop(.45, 'rgba(255,255,255,.08)'); shine.addColorStop(1, 'rgba(0,0,0,.24)');
-  ctx.beginPath(); ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2); ctx.fillStyle = shine; ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1; ctx.stroke();
-  if (ball.id !== 0) {
-    const labelX = ball.x + Math.cos(ball.rotation) * r * .2;
-    const labelY = ball.y + Math.sin(ball.rotation) * r * .2;
-    ctx.beginPath(); ctx.arc(labelX, labelY, 7.3, 0, Math.PI * 2); ctx.fillStyle = '#fffdf5'; ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = .7; ctx.stroke();
-    ctx.fillStyle = '#121012'; ctx.font = '900 8.4px Arial, system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(ball.id), labelX, labelY + .3);
-  }
+  ctx.beginPath(); ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = .8; ctx.stroke();
   ctx.restore();
 };

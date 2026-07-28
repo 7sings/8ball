@@ -1,12 +1,13 @@
 import './styles.css';
-import { BALL_COLORS, PHYSICS, TABLE } from './game/constants';
+import { ballSpriteStyle } from './game/ball-assets';
+import { PHYSICS, TABLE } from './game/constants';
 import { poolAudio } from './game/audio';
 import { PoolPhysics, createRack, type PhysicsEvent } from './game/physics';
 import { drawTable, type AimState } from './game/render';
 import { createGameState, remainingFor, resolveShot } from './game/rules';
-import type { Ball, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
+import type { Ball, CueContact, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
-const PROTOCOL_VERSION = 5;
+const PROTOCOL_VERSION = 8;
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing app root');
@@ -30,13 +31,20 @@ app.innerHTML = `
 
       <div class="table-wrap">
         <div class="table-stage"><canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas></div>
-        <div class="power-meter" aria-hidden="true"><i id="power-fill"></i><span>力度</span><strong id="power-value">0%</strong></div>
+        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉击球</span><strong id="power-value">0%</strong></div>
+        <div class="spin-control">
+          <span>母球击点</span>
+          <button class="spin-ball" id="spin-ball" aria-label="选择母球击点"><i id="spin-marker"></i></button>
+          <small id="spin-label">中心球</small>
+          <button class="spin-reset" id="spin-reset">复位</button>
+        </div>
+        <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
         <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
       </div>
 
       <footer class="control-bar">
         <button class="icon-button" id="back-button" aria-label="返回大厅">退出</button>
-        <div class="shot-copy"><strong id="status-title">瞄准并击球</strong><small id="status-message">拖动指向目标，松开球杆</small></div>
+        <div class="shot-copy"><strong id="status-title">调整角度与击点</strong><small id="status-message">拖动台面瞄准，下拉右侧力度条击球</small></div>
         <button class="icon-button sound-button" id="sound-button" aria-label="切换声音">声音开</button>
         <button class="icon-button" id="rules-button" aria-label="查看规则">规则</button>
       </footer>
@@ -48,7 +56,7 @@ app.innerHTML = `
       <div class="brand-mark"><i></i><span>8</span></div>
       <p class="eyebrow">TOP-DOWN BILLIARDS</p>
       <h1>中八台球</h1>
-      <p class="lead">一张球桌，三种玩法。支持触屏与鼠标，打开浏览器即可开局。</p>
+      <p class="lead">一张球桌，三种玩法。角度、力度与母球击点独立控制，支持触屏与鼠标。</p>
       <label class="field"><span>你的昵称</span><input id="nickname" maxlength="12" autocomplete="nickname" value="球友" /></label>
       <div class="mode-grid">
         <button class="mode-card primary" data-mode="local"><b>本地双人</b><span>同一设备轮流击球</span></button>
@@ -71,7 +79,7 @@ app.innerHTML = `
   </section>
 
   <section class="overlay hidden" id="rules-modal">
-    <div class="dialog rules-dialog"><button class="close" data-close="rules-modal">关闭</button><p class="eyebrow">QUICK RULES</p><h2>中八规则</h2><ol><li>开球需有球落袋，或至少四颗目标球碰库；否则犯规。</li><li>开球后球局保持开放，首次合法进球确定全色球与花色球。</li><li>先碰错组、白球落袋、未碰球，或碰球后无球落袋且无球碰库，均为犯规。</li><li>犯规后交换球权，对手可在台面任意合法位置摆放白球。</li><li>清完本组球后可击打黑八；无需指定袋口。提前或犯规打进黑八判负。</li></ol><p>操作：在白球附近按下，朝目标方向拖动；拖得越远力度越大，松开完成击球。</p></div>
+    <div class="dialog rules-dialog"><button class="close" data-close="rules-modal">关闭</button><p class="eyebrow">QUICK RULES</p><h2>中八规则</h2><ol><li>开球需有球落袋，或至少四颗目标球碰库；否则犯规。</li><li>开球后球局保持开放，首次合法进球确定全色球与花色球。</li><li>先碰错组、白球落袋、未碰球，或碰球后无球落袋且无球碰库，均为犯规。</li><li>犯规后交换球权，对手可在台面任意合法位置摆放白球。</li><li>清完本组球后可击打黑八；无需指定袋口。提前或犯规打进黑八判负。</li></ol><p>操作：拖动台面只调整方向；母球击点控制高低杆与左右塞；按住右侧力度条向下拉，松手完成击球。</p></div>
   </section>
 
   <section class="overlay hidden" id="result-modal">
@@ -87,7 +95,8 @@ const context: CanvasRenderingContext2D = maybeContext;
 const elements = {
   lobby: byId('lobby'), waiting: byId('waiting'), rules: byId('rules-modal'), result: byId('result-modal'),
   statusTitle: byId('status-title'), statusMessage: byId('status-message'), turn: byId('turn-label'),
-  ballInHand: byId('ball-in-hand'), power: byId('power-fill'), powerValue: byId('power-value'), lobbyStatus: byId('lobby-status'),
+  ballInHand: byId('ball-in-hand'), powerMeter: byId('power-meter'), power: byId('power-fill'), powerHandle: byId('power-handle'),
+  powerValue: byId('power-value'), spinBall: byId('spin-ball'), spinMarker: byId('spin-marker'), spinLabel: byId('spin-label'), lobbyStatus: byId('lobby-status'),
 };
 
 let mode: GameMode | null = null;
@@ -97,6 +106,10 @@ let localPlayerIndex = 0;
 let physics = new PoolPhysics(createRack());
 let aim: AimState = { point: null, power: 0, enabled: false };
 let pointerActive = false;
+let powerPointerActive = false;
+let powerPointerStartY = 0;
+let spinPointerActive = false;
+let cueContact: CueContact = { x: 0, y: 0 };
 let beforeShot: Ball[] = [];
 let authoritativeShot = true;
 let socket: WebSocket | null = null;
@@ -130,6 +143,35 @@ function defaultPlayers(): PlayerInfo[] {
 
 function cloneBalls(balls: Ball[]) { return balls.map((ball) => ({ ...ball })); }
 
+function activeCueBall() {
+  return physics.balls.find((ball) => ball.id === 0 && ball.active) || null;
+}
+
+function setAimAngle(angle: number) {
+  const cue = activeCueBall();
+  if (!cue) return;
+  const distance = Math.max(TABLE.width, TABLE.height);
+  aim = {
+    point: { x: cue.x + Math.cos(angle) * distance, y: cue.y + Math.sin(angle) * distance },
+    power: aim.power,
+    enabled: true,
+  };
+}
+
+function ensureAim() {
+  if (aim.enabled && aim.point) return;
+  setAimAngle(Math.PI / 2);
+}
+
+function resetShotControls(resetContact = true) {
+  pointerActive = false;
+  powerPointerActive = false;
+  spinPointerActive = false;
+  aim = { point: null, power: 0, enabled: false };
+  setPower(0);
+  if (resetContact) setCueContact({ x: 0, y: 0 }, false);
+}
+
 function beginGame(nextMode: GameMode) {
   clearPendingShot();
   mode = nextMode;
@@ -140,6 +182,8 @@ function beginGame(nextMode: GameMode) {
   if (nextMode === 'practice') players[1].nickname = '练习记录';
   physics.setBalls(createRack());
   bindPhysics();
+  resetShotControls();
+  ensureAim();
   elements.lobby.classList.add('hidden');
   elements.waiting.classList.add('hidden');
   elements.result.classList.add('hidden');
@@ -163,6 +207,8 @@ function resetGame() {
   game = createGameState(mode);
   physics.setBalls(createRack());
   bindPhysics();
+  resetShotControls();
+  ensureAim();
   elements.result.classList.add('hidden');
   if (mode === 'online') send({ type: 'reset' });
   updateHud();
@@ -189,7 +235,7 @@ function getSnapshot(): Snapshot { return { balls: cloneBalls(physics.balls), ga
 function applySnapshot(snapshot: Snapshot) {
   clearPendingShot();
   authoritativeShot = true;
-  aim = { point: null, power: 0, enabled: false };
+  resetShotControls();
   game = { ...snapshot.game, groups: [...snapshot.game.groups] };
   physics.setBalls(snapshot.balls);
   bindPhysics();
@@ -222,13 +268,13 @@ function createShotId() {
   return `${prefix}-${Math.floor(Math.random() * 0x100000000).toString(36)}`;
 }
 
-function startShot(velocity: Vec2, fromNetwork = false, shotId = '', shooterIndex = game.turnIndex, snapshot: Snapshot | null = null) {
+function startShot(velocity: Vec2, contact: CueContact, fromNetwork = false, shotId = '', shooterIndex = game.turnIndex, snapshot: Snapshot | null = null) {
   if (!fromNetwork) {
     if (!canShoot()) return;
     if (mode === 'online') {
       pendingRollbackSnapshot = getSnapshot();
       pendingShotId = createShotId();
-      send({ type: 'shot', shotId: pendingShotId, timestamp: Date.now(), velocity });
+      send({ type: 'shot', shotId: pendingShotId, timestamp: Date.now(), velocity, contact });
       pendingShotTimer = window.setTimeout(() => {
         if (!pendingShotId) return;
         const rollback = pendingRollbackSnapshot;
@@ -236,7 +282,7 @@ function startShot(velocity: Vec2, fromNetwork = false, shotId = '', shooterInde
         if (rollback) applySnapshot(rollback);
         flashStatus('击球同步超时，球桌未执行本杆');
       }, 5000);
-      aim = { point: null, power: 0, enabled: false };
+      resetShotControls();
       updateHud();
       return;
     }
@@ -249,12 +295,12 @@ function startShot(velocity: Vec2, fromNetwork = false, shotId = '', shooterInde
   }
   beforeShot = cloneBalls(physics.balls);
   authoritativeShot = mode !== 'online' || !fromNetwork || localPlayerIndex === shooterIndex;
-  if (!physics.shoot(velocity)) {
+  if (!physics.shoot(velocity, contact)) {
     if (mode === 'online') flashStatus('本地球桌状态异常，等待最终状态同步');
     return;
   }
   poolAudio.play('strike', Math.hypot(velocity.x, velocity.y) / PHYSICS.maxShotSpeed);
-  aim = { point: null, power: 0, enabled: false };
+  resetShotControls();
   updateHud();
 }
 
@@ -278,7 +324,71 @@ function pointFromEvent(event: PointerEvent): Vec2 {
 function setPower(power: number) {
   const normalized = Math.min(1, Math.max(0, power));
   elements.power.style.setProperty('--power', String(normalized));
+  elements.power.style.setProperty('--power-percent', `${normalized * 100}%`);
+  elements.powerHandle.style.setProperty('--power', String(normalized));
+  elements.powerHandle.style.setProperty('--power-percent', `${normalized * 100}%`);
   elements.powerValue.textContent = `${Math.round(normalized * 100)}%`;
+  elements.powerMeter.setAttribute('aria-valuenow', String(Math.round(normalized * 100)));
+}
+
+function setCueContact(contact: CueContact, shouldSync = true) {
+  const length = Math.hypot(contact.x, contact.y);
+  const scale = length > PHYSICS.maxCueOffset ? PHYSICS.maxCueOffset / length : 1;
+  cueContact = { x: contact.x * scale, y: contact.y * scale };
+  const visualRange = 37 / PHYSICS.maxCueOffset;
+  elements.spinMarker.style.left = `${50 + cueContact.x * visualRange}%`;
+  elements.spinMarker.style.top = `${50 - cueContact.y * visualRange}%`;
+  const vertical = cueContact.y > 0.18 ? '高杆' : cueContact.y < -0.18 ? '低杆' : '';
+  const horizontal = cueContact.x > 0.18 ? '右塞' : cueContact.x < -0.18 ? '左塞' : '';
+  elements.spinLabel.textContent = [vertical, horizontal].filter(Boolean).join(' · ') || '中心球';
+  if (shouldSync) syncAim(true);
+}
+
+function updateAimFromPoint(point: Vec2) {
+  const cue = activeCueBall();
+  if (!cue) return;
+  const dx = point.x - cue.x;
+  const dy = point.y - cue.y;
+  const length = Math.hypot(dx, dy);
+  if (length < TABLE.ballRadius * 1.2) return;
+  const distance = Math.max(TABLE.width, TABLE.height);
+  aim = {
+    point: { x: cue.x + dx / length * distance, y: cue.y + dy / length * distance },
+    power: aim.power,
+    enabled: true,
+  };
+  elements.statusTitle.textContent = '正在调整角度';
+  elements.statusMessage.textContent = '松手锁定方向，再下拉右侧力度条击球';
+}
+
+function nudgeAim(delta: number) {
+  if (!canShoot() || powerPointerActive) return;
+  ensureAim();
+  const cue = activeCueBall();
+  if (!cue || !aim.point) return;
+  const angle = Math.atan2(aim.point.y - cue.y, aim.point.x - cue.x) + delta;
+  setAimAngle(angle);
+  elements.statusTitle.textContent = '瞄准微调';
+  elements.statusMessage.textContent = `已${delta < 0 ? '向左' : '向右'}微调 0.35°`;
+  syncAim(true);
+}
+
+function commitShot(power: number) {
+  const cue = activeCueBall();
+  if (!cue || !aim.point || power < 0.04) {
+    aim = { ...aim, power: 0 };
+    setPower(0);
+    updateHud();
+    return;
+  }
+  const dx = aim.point.x - cue.x;
+  const dy = aim.point.y - cue.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return;
+  const contactPowerLoss = 1 - 0.075 * (cueContact.x * cueContact.x + cueContact.y * cueContact.y);
+  const shotSpeed = PHYSICS.maxShotSpeed * power * contactPowerLoss;
+  navigator.vibrate?.(Math.round(6 + power * 10));
+  startShot({ x: dx / length * shotSpeed, y: dy / length * shotSpeed }, { ...cueContact });
 }
 
 function syncAim(force = false) {
@@ -286,7 +396,7 @@ function syncAim(force = false) {
   const now = performance.now();
   if (!force && now - lastAimSync < 50) return;
   lastAimSync = now;
-  if (aim.enabled && aim.point) send({ type: 'aiming', active: true, point: aim.point, power: aim.power });
+  if (aim.enabled && aim.point) send({ type: 'aiming', active: true, point: aim.point, power: aim.power, contact: cueContact });
   else send({ type: 'aiming', active: false });
 }
 
@@ -302,54 +412,122 @@ canvas.addEventListener('pointerdown', (event) => {
     } else flashStatus('该位置无法放置白球');
     return;
   }
-  if (!canShoot()) return;
+  if (!canShoot() || powerPointerActive) return;
   pointerActive = true;
   canvas.setPointerCapture(event.pointerId);
-  aim = { point, power: 0.15, enabled: true };
+  updateAimFromPoint(point);
   syncAim(true);
 });
 
 canvas.addEventListener('pointermove', (event) => {
   if (!pointerActive) return;
-  const point = pointFromEvent(event);
-  const cue = physics.balls.find((ball) => ball.id === 0 && ball.active);
-  if (!cue) return;
-  const distance = Math.hypot(point.x - cue.x, point.y - cue.y);
-  aim = { point, power: Math.min(1, Math.max(.08, distance / 560)), enabled: true };
-  setPower(aim.power);
-  elements.statusTitle.textContent = `击球力度 ${Math.round(aim.power * 100)}%`;
-  elements.statusMessage.textContent = '松开击球 · 移回白球可取消';
+  updateAimFromPoint(pointFromEvent(event));
   syncAim();
 });
 
-const releasePointer = (event: PointerEvent) => {
+const releaseAimPointer = () => {
   if (!pointerActive) return;
   pointerActive = false;
-  const point = pointFromEvent(event);
-  const cue = physics.balls.find((ball) => ball.id === 0 && ball.active);
-  if (!cue) return;
-  const dx = point.x - cue.x, dy = point.y - cue.y;
-  const length = Math.hypot(dx, dy);
-  const power = aim.power;
-  aim = { point: null, power: 0, enabled: false };
-  setPower(0);
+  elements.statusTitle.textContent = '角度已锁定';
+  elements.statusMessage.textContent = '可继续拖动微调，或下拉右侧力度条击球';
   syncAim(true);
-  if (length > 14) {
-    const shotSpeed = PHYSICS.maxShotSpeed * (0.06 + 0.94 * Math.pow(power, 1.35));
-    navigator.vibrate?.(Math.round(6 + power * 10));
-    startShot({ x: dx / length * shotSpeed, y: dy / length * shotSpeed });
-  } else updateHud();
 };
-canvas.addEventListener('pointerup', releasePointer);
-canvas.addEventListener('pointercancel', () => {
-  pointerActive = false;
-  aim = { point: null, power: 0, enabled: false };
+canvas.addEventListener('pointerup', releaseAimPointer);
+canvas.addEventListener('pointercancel', releaseAimPointer);
+
+elements.powerMeter.addEventListener('pointerdown', (event) => {
+  if (!canShoot()) return;
+  ensureAim();
+  powerPointerActive = true;
+  powerPointerStartY = event.clientY;
+  aim = { ...aim, power: 0 };
+  setPower(0);
+  elements.powerMeter.setPointerCapture(event.pointerId);
+  elements.powerMeter.classList.add('pulling');
+  elements.statusTitle.textContent = '正在蓄力';
+  elements.statusMessage.textContent = '继续向下拉增加力度，松手即击球';
+  event.preventDefault();
+});
+
+elements.powerMeter.addEventListener('pointermove', (event) => {
+  if (!powerPointerActive) return;
+  const rect = elements.powerMeter.getBoundingClientRect();
+  const power = Math.min(1, Math.max(0, (event.clientY - powerPointerStartY) / Math.max(80, rect.height * 0.72)));
+  aim = { ...aim, power };
+  setPower(power);
+  elements.statusTitle.textContent = `击球力度 ${Math.round(power * 100)}%`;
+  syncAim();
+});
+
+const releasePowerPointer = () => {
+  if (!powerPointerActive) return;
+  powerPointerActive = false;
+  elements.powerMeter.classList.remove('pulling');
+  const power = aim.power;
+  syncAim(true);
+  commitShot(power);
+};
+elements.powerMeter.addEventListener('pointerup', releasePowerPointer);
+elements.powerMeter.addEventListener('pointercancel', () => {
+  if (!powerPointerActive) return;
+  powerPointerActive = false;
+  elements.powerMeter.classList.remove('pulling');
+  aim = { ...aim, power: 0 };
   setPower(0);
   syncAim(true);
   updateHud();
 });
 
+elements.powerMeter.addEventListener('keydown', (event) => {
+  if (!canShoot()) return;
+  ensureAim();
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const delta = event.key === 'ArrowDown' ? 0.05 : -0.05;
+    const power = Math.min(1, Math.max(0, aim.power + delta));
+    aim = { ...aim, power };
+    setPower(power);
+    syncAim(true);
+    event.preventDefault();
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    commitShot(aim.power);
+    event.preventDefault();
+  }
+});
+
+const updateSpinFromPointer = (event: PointerEvent) => {
+  const rect = elements.spinBall.getBoundingClientRect();
+  const radius = Math.min(rect.width, rect.height) / 2;
+  setCueContact({
+    x: (event.clientX - (rect.left + rect.width / 2)) / radius * PHYSICS.maxCueOffset,
+    y: ((rect.top + rect.height / 2) - event.clientY) / radius * PHYSICS.maxCueOffset,
+  });
+};
+
+elements.spinBall.addEventListener('pointerdown', (event) => {
+  if (!canShoot() || powerPointerActive) return;
+  spinPointerActive = true;
+  elements.spinBall.setPointerCapture(event.pointerId);
+  updateSpinFromPointer(event);
+  event.preventDefault();
+});
+elements.spinBall.addEventListener('pointermove', (event) => {
+  if (spinPointerActive) updateSpinFromPointer(event);
+});
+elements.spinBall.addEventListener('pointerup', () => { spinPointerActive = false; syncAim(true); });
+elements.spinBall.addEventListener('pointercancel', () => { spinPointerActive = false; });
+byId('spin-reset').addEventListener('click', () => { if (canShoot()) setCueContact({ x: 0, y: 0 }); });
+byId('aim-left').addEventListener('click', () => nudgeAim(-0.006108652));
+byId('aim-right').addEventListener('click', () => nudgeAim(0.006108652));
+
 function updateHud() {
+  const readyToControl = canShoot();
+  if (readyToControl) ensureAim();
+  elements.powerMeter.classList.toggle('locked', !readyToControl);
+  elements.powerMeter.setAttribute('aria-disabled', String(!readyToControl));
+  elements.spinBall.classList.toggle('locked', !readyToControl);
+  byId('aim-left').toggleAttribute('disabled', !readyToControl);
+  byId('aim-right').toggleAttribute('disabled', !readyToControl);
+  byId('spin-reset').toggleAttribute('disabled', !readyToControl);
   players.forEach((player, index) => {
     byId(`player-${index}-name`).textContent = player.nickname;
     const group = game.groups[index];
@@ -376,7 +554,7 @@ function updateHud() {
   } else if (game.ballInHand) {
     elements.statusTitle.textContent = '请放置白球';
   } else {
-    elements.statusTitle.textContent = '瞄准并击球';
+    elements.statusTitle.textContent = '调整角度与击点';
   }
   elements.statusMessage.textContent = game.message;
 }
@@ -384,13 +562,13 @@ function updateHud() {
 function renderTargets(playerIndex: number, group: GameState['groups'][number]) {
   const container = byId(`player-${playerIndex}-targets`);
   if (!group) {
-    container.innerHTML = `<span class="target-ball open solid-preview" title="开放球局：可击打全色球"></span><span class="target-ball open stripe-preview" title="开放球局：可击打花色球"></span><em>均可</em>`;
+    container.innerHTML = `<span class="target-ball open" style="${ballSpriteStyle(1)}" title="开放球局：可击打全色球"></span><span class="target-ball open" style="${ballSpriteStyle(9)}" title="开放球局：可击打花色球"></span><em>均可</em>`;
     return;
   }
   const ids = group === 'solid' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
   const active = new Set(physics.balls.filter((ball) => ball.active).map((ball) => ball.id));
   container.innerHTML = ids.map((id) => active.has(id)
-    ? `<span class="target-ball ${group}" style="--target-color:${BALL_COLORS[id]}" title="${id} 号球">${id}</span>`
+    ? `<span class="target-ball ${group}" style="${ballSpriteStyle(id)}" title="${id} 号球"></span>`
     : `<span class="target-ball pocketed" title="${id} 号球已进袋"></span>`).join('');
 }
 
@@ -495,13 +673,29 @@ function handleNetworkMessage(message: Record<string, unknown>) {
   if (message.type === 'aiming') {
     const shooterIndex = Number(message.playerIndex);
     if (shooterIndex === localPlayerIndex || shooterIndex !== game.turnIndex || physics.isMoving()) return;
-    if (message.active === false) aim = { point: null, power: 0, enabled: false };
-    else aim = { point: message.point as Vec2, power: Number(message.power), enabled: true };
+    if (message.active === false) {
+      aim = { point: null, power: 0, enabled: false };
+      setPower(0);
+      setCueContact({ x: 0, y: 0 }, false);
+    } else {
+      const contact = message.contact as Partial<CueContact> | undefined;
+      aim = { point: message.point as Vec2, power: Number(message.power), enabled: true };
+      setPower(aim.power);
+      setCueContact({ x: Number(contact?.x || 0), y: Number(contact?.y || 0) }, false);
+    }
     return;
   }
   if (message.type === 'shot') {
     const shotId = String(message.shotId);
-    startShot(message.velocity as Vec2, true, shotId, Number(message.playerIndex), (message.snapshot as Snapshot | null) || null);
+    const contact = message.contact as Partial<CueContact> | undefined;
+    startShot(
+      message.velocity as Vec2,
+      { x: Number(contact?.x || 0), y: Number(contact?.y || 0) },
+      true,
+      shotId,
+      Number(message.playerIndex),
+      (message.snapshot as Snapshot | null) || null,
+    );
     return;
   }
   if (message.type === 'shot-rejected') {
@@ -520,7 +714,7 @@ function handleNetworkMessage(message: Record<string, unknown>) {
   if (message.type === 'sync-error') { flashStatus(String(message.message || '球局状态同步失败')); return; }
   if (message.type === 'reset') {
     clearPendingShot();
-    game = createGameState('online'); physics.setBalls(createRack()); bindPhysics(); elements.result.classList.add('hidden'); updateHud();
+    game = createGameState('online'); physics.setBalls(createRack()); bindPhysics(); resetShotControls(); elements.result.classList.add('hidden'); updateHud();
   }
 }
 
@@ -573,7 +767,7 @@ function closeSocket() {
 }
 
 function returnToLobby() {
-  closeSocket(); mode = null; connectionLost = false; pointerActive = false; aim = { point: null, power: 0, enabled: false };
+  closeSocket(); mode = null; connectionLost = false; resetShotControls();
   elements.waiting.classList.add('hidden'); elements.rules.classList.add('hidden'); elements.result.classList.add('hidden'); elements.lobby.classList.remove('hidden');
 }
 

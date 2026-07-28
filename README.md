@@ -7,7 +7,9 @@
 - 昵称 + 六位房间码的 WebSocket 联网对战
 - 中八核心判罚：分组、错误首碰、无碰库/落袋、白球落袋、自由球、黑八胜负
 - 分级击球、碰球、碰库和落袋音效，可在游戏底栏开关
-- 首碰落点、目标球走向和实时力度预览，降低瞄准试错成本
+- 瞄准、力度和母球击点分离：台面拖动只调角度，力度条下拉松手击球
+- 支持角度微调、高低杆、左右塞，以及首碰落点和目标球走向预览
+- 滑动到滚动的角速度模型，侧旋会影响碰库角度与球间切向碰撞
 - 手机竖屏保持大球桌；桌面横屏自动切换为横向比赛视角
 - 鼠标和触屏操作，自适应手机与桌面浏览器
 
@@ -65,7 +67,7 @@ npm run deploy
 
 ## 操作
 
-按住台面并朝目标方向拖动，松开击球；拖动距离决定力度。蓝色虚线与幽灵球表示白球首碰位置，黄色虚线表示目标球预计走向。移回白球附近可取消本次击球。犯规出现自由球时，直接点击台面合法位置放置白球。
+拖动台面任意位置只调整击球方向，松手后角度保持锁定；可使用台面下方的左右按钮进行 0.35° 微调。母球击点盘控制高杆、低杆、左塞和右塞。按住右侧力度条向下拉动，松手完成击球。蓝色虚线与幽灵球表示白球首碰位置，黄色虚线表示目标球预计走向。犯规出现自由球时，直接点击台面合法位置放置白球。
 
 ## 规则说明
 
@@ -73,4 +75,4 @@ npm run deploy
 
 ## 第三方资源
 
-物理实现参考了 MIT 许可的 [Classic-Pool-Game](https://github.com/henshmi/Classic-Pool-Game) 及其 TypeScript 重制版 [Classic-8-Ball-Pool](https://github.com/henshmi/Classic-8-Ball-Pool)。击球、球碰撞、碰库与落袋声音来自 Classic-Pool-Game。完整版权声明见 `THIRD_PARTY_NOTICES.md`。
+基础碰撞实现参考了 MIT 许可的 [Classic-Pool-Game](https://github.com/henshmi/Classic-Pool-Game) 及其 TypeScript 重制版 [Classic-8-Ball-Pool](https://github.com/henshmi/Classic-8-Ball-Pool)。角速度、滑滚转换和旋转碰库的设计概念参考了 GPL-3.0 项目 [tailuge/billiards](https://github.com/tailuge/billiards)，本项目未复制其源代码。击球、球碰撞、碰库与落袋声音来自 Classic-Pool-Game。完整版权声明见 `THIRD_PARTY_NOTICES.md`。

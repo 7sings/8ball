@@ -1,5 +1,5 @@
 import { PHYSICS, POCKETS, TABLE } from './constants';
-import type { Ball, ShotRecord, Vec2 } from './types';
+import type { Ball, CueContact, ShotRecord, Vec2 } from './types';
 
 export type PhysicsEvent =
   | { type: 'ball-collision'; intensity: number }
@@ -8,8 +8,31 @@ export type PhysicsEvent =
 
 const cloneBalls = (balls: Ball[]) => balls.map((ball) => ({ ...ball }));
 
+const orientBall = (ball: Ball, dt: number) => {
+  const angularSpeed = Math.hypot(ball.wx, ball.wy, ball.wz);
+  if (angularSpeed < 0.000001) return;
+  const halfAngle = angularSpeed * dt * 0.5;
+  const sinHalf = Math.sin(halfAngle);
+  const axisX = ball.wx / angularSpeed;
+  const axisY = ball.wy / angularSpeed;
+  const axisZ = ball.wz / angularSpeed;
+  const dx = axisX * sinHalf;
+  const dy = axisY * sinHalf;
+  const dz = axisZ * sinHalf;
+  const dw = Math.cos(halfAngle);
+  const qx = dw * ball.qx + dx * ball.qw + dy * ball.qz - dz * ball.qy;
+  const qy = dw * ball.qy - dx * ball.qz + dy * ball.qw + dz * ball.qx;
+  const qz = dw * ball.qz + dx * ball.qy - dy * ball.qx + dz * ball.qw;
+  const qw = dw * ball.qw - dx * ball.qx - dy * ball.qy - dz * ball.qz;
+  const length = Math.hypot(qx, qy, qz, qw) || 1;
+  ball.qx = qx / length;
+  ball.qy = qy / length;
+  ball.qz = qz / length;
+  ball.qw = qw / length;
+};
+
 export const createRack = (): Ball[] => {
-  const balls: Ball[] = [{ id: 0, x: TABLE.centerX, y: 270, vx: 0, vy: 0, active: true, rotation: 0 }];
+  const balls: Ball[] = [{ id: 0, x: TABLE.centerX, y: 270, vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true, qx: 0, qy: 0, qz: 0, qw: 1 }];
   const rows = [[1], [9, 2], [3, 8, 10], [11, 4, 12, 5], [6, 13, 7, 14, 15]];
   const spacing = TABLE.ballRadius * 2 + 0.6;
   const startY = 690;
@@ -21,8 +44,14 @@ export const createRack = (): Ball[] => {
         y: startY + rowIndex * spacing * 0.87,
         vx: 0,
         vy: 0,
+        wx: 0,
+        wy: 0,
+        wz: 0,
         active: true,
-        rotation: 0,
+        qx: 0,
+        qy: 0,
+        qz: 0,
+        qw: 1,
       });
     });
   });
@@ -42,7 +71,17 @@ export class PoolPhysics {
   }
 
   setBalls(balls: Ball[]) {
-    this.balls = balls.map((ball) => ({ ...ball, rotation: ball.rotation ?? 0 }));
+    this.balls = balls.map((ball) => {
+      const qx = Number.isFinite(ball.qx) ? ball.qx : 0;
+      const qy = Number.isFinite(ball.qy) ? ball.qy : 0;
+      const qz = Number.isFinite(ball.qz) ? ball.qz : 0;
+      const qw = Number.isFinite(ball.qw) ? ball.qw : 1;
+      const wx = Number.isFinite(ball.wx) ? ball.wx : 0;
+      const wy = Number.isFinite(ball.wy) ? ball.wy : 0;
+      const wz = Number.isFinite(ball.wz) ? ball.wz : 0;
+      const length = Math.hypot(qx, qy, qz, qw) || 1;
+      return { ...ball, wx, wy, wz, qx: qx / length, qy: qy / length, qz: qz / length, qw: qw / length };
+    });
     this.accumulator = 0;
     this.stillFrames = 0;
     this.shot = null;
@@ -57,14 +96,32 @@ export class PoolPhysics {
   }
 
   isMoving() {
-    return this.balls.some((ball) => ball.active && Math.hypot(ball.vx, ball.vy) >= PHYSICS.stopSpeed);
+    return this.balls.some((ball) => ball.active && (
+      Math.hypot(ball.vx, ball.vy) >= PHYSICS.stopSpeed
+      || Math.hypot(ball.wx, ball.wy) * TABLE.ballRadius >= PHYSICS.stopSpeed
+      || Math.abs(ball.wz) >= PHYSICS.angularStopSpeed
+    ));
   }
 
-  shoot(velocity: Vec2) {
+  shoot(velocity: Vec2, contact: CueContact = { x: 0, y: 0 }) {
     const cue = this.balls.find((ball) => ball.id === 0);
     if (!cue?.active || this.isMoving() || this.shot) return false;
+    const speed = Math.hypot(velocity.x, velocity.y);
+    if (speed < 0.001) return false;
+    const contactLength = Math.hypot(contact.x, contact.y);
+    const contactScale = contactLength > PHYSICS.maxCueOffset ? PHYSICS.maxCueOffset / contactLength : 1;
+    const contactX = contact.x * contactScale;
+    const contactY = contact.y * contactScale;
+    const directionX = velocity.x / speed;
+    const directionY = velocity.y / speed;
+    const tangentX = -directionY;
+    const tangentY = directionX;
+    const rollingRate = speed / TABLE.ballRadius;
     cue.vx = velocity.x;
     cue.vy = velocity.y;
+    cue.wx = tangentX * contactY * rollingRate * PHYSICS.followSpinScale;
+    cue.wy = tangentY * contactY * rollingRate * PHYSICS.followSpinScale;
+    cue.wz = -contactX * rollingRate * PHYSICS.sideSpinScale;
     this.shot = { firstHit: null, pocketed: [], railHits: [] };
     this.stillFrames = 0;
     return true;
@@ -89,7 +146,7 @@ export class PoolPhysics {
   placeCue(point: Vec2) {
     const cue = this.balls.find((ball) => ball.id === 0);
     if (!cue || !this.canPlaceCue(point)) return false;
-    Object.assign(cue, { x: point.x, y: point.y, vx: 0, vy: 0, active: true });
+    Object.assign(cue, { x: point.x, y: point.y, vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true });
     return true;
   }
 
@@ -104,7 +161,7 @@ export class PoolPhysics {
     if (!ball) return;
     const candidates = new Array(20).fill(0).map((_, i) => ({ x: TABLE.centerX, y: 690 + i * 25 }));
     const point = candidates.find((candidate) => !this.balls.some((other) => other.active && other.id !== id && Math.hypot(other.x - candidate.x, other.y - candidate.y) < TABLE.ballRadius * 2.05));
-    Object.assign(ball, { ...(point || { x: TABLE.centerX, y: 690 }), vx: 0, vy: 0, active: true });
+    Object.assign(ball, { ...(point || { x: TABLE.centerX, y: 690 }), vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true });
   }
 
   private step(dt: number) {
@@ -119,10 +176,11 @@ export class PoolPhysics {
       }
       for (const ball of active) {
         if (!ball.active) continue;
-        ball.x += ball.vx * subDt;
-        ball.y += ball.vy * subDt;
-        const direction = Math.abs(ball.vx) >= Math.abs(ball.vy) ? Math.sign(ball.vx) : Math.sign(ball.vy);
-        ball.rotation += Math.hypot(ball.vx, ball.vy) * subDt / TABLE.ballRadius * (direction || 1);
+        const travelX = ball.vx * subDt;
+        const travelY = ball.vy * subDt;
+        ball.x += travelX;
+        ball.y += travelY;
+        orientBall(ball, subDt);
       }
 
       for (const ball of active) if (ball.active) this.handlePocketOrRail(ball);
@@ -134,21 +192,47 @@ export class PoolPhysics {
           }
         }
       }
+      for (const ball of active) if (ball.active) this.applyTableFriction(ball, subDt);
+    }
+  }
+
+  private applyTableFriction(ball: Ball, dt: number) {
+    const radius = TABLE.ballRadius;
+    const slipX = ball.vx - radius * ball.wy;
+    const slipY = ball.vy + radius * ball.wx;
+    const slipSpeed = Math.hypot(slipX, slipY);
+
+    if (slipSpeed > PHYSICS.slipThreshold) {
+      const deceleration = Math.min(PHYSICS.slidingFriction, slipSpeed / (3.5 * dt));
+      const accelerationX = -slipX / slipSpeed * deceleration;
+      const accelerationY = -slipY / slipSpeed * deceleration;
+      ball.vx += accelerationX * dt;
+      ball.vy += accelerationY * dt;
+      ball.wx += 2.5 * accelerationY / radius * dt;
+      ball.wy -= 2.5 * accelerationX / radius * dt;
+    } else {
+      const speed = Math.hypot(ball.vx, ball.vy);
+      if (speed > 0) {
+        const nextSpeed = Math.max(0, speed - PHYSICS.rollingResistance * dt);
+        const scale = nextSpeed / speed;
+        ball.vx *= scale;
+        ball.vy *= scale;
+        ball.wx = -ball.vy / radius;
+        ball.wy = ball.vx / radius;
+      } else {
+        ball.wx = 0;
+        ball.wy = 0;
+      }
     }
 
-    for (const ball of active) {
-      if (!ball.active) continue;
-      const speed = Math.hypot(ball.vx, ball.vy);
-      if (speed <= PHYSICS.stopSpeed) {
-        ball.vx = ball.vy = 0;
-        continue;
-      }
-      const retainedSpeed = speed * Math.pow(PHYSICS.velocityRetentionPerSecond, dt);
-      const nextSpeed = Math.max(0, retainedSpeed - PHYSICS.rollingResistance * dt);
-      const scale = nextSpeed / speed;
-      ball.vx *= scale;
-      ball.vy *= scale;
+    ball.wz *= Math.pow(PHYSICS.spinDecayPerSecond, dt);
+    if (Math.hypot(ball.vx, ball.vy) < PHYSICS.stopSpeed && Math.hypot(ball.wx, ball.wy) * radius < PHYSICS.stopSpeed) {
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.wx = 0;
+      ball.wy = 0;
     }
+    if (Math.abs(ball.wz) < PHYSICS.angularStopSpeed) ball.wz = 0;
   }
 
   private handlePocketOrRail(ball: Ball) {
@@ -157,6 +241,7 @@ export class PoolPhysics {
       const pocketSpeed = Math.hypot(ball.vx, ball.vy);
       ball.active = false;
       ball.vx = ball.vy = 0;
+      ball.wx = ball.wy = ball.wz = 0;
       if (this.shot && !this.shot.pocketed.includes(ball.id)) this.shot.pocketed.push(ball.id);
       this.eventCallback?.({ type: 'pocket', intensity: this.normalizeImpact(pocketSpeed, 720, 0.3), ballId: ball.id });
       return;
@@ -172,12 +257,31 @@ export class PoolPhysics {
         : false);
     let rail = false;
     let impactSpeed = 0;
-    if (!inVerticalMouth && ball.x - r < TABLE.left) { impactSpeed = Math.max(impactSpeed, Math.abs(ball.vx)); ball.x = TABLE.left + r; ball.vx = Math.abs(ball.vx) * PHYSICS.railRestitution; ball.vy *= PHYSICS.railTangentRetention; rail = true; }
-    if (!inVerticalMouth && ball.x + r > TABLE.right) { impactSpeed = Math.max(impactSpeed, Math.abs(ball.vx)); ball.x = TABLE.right - r; ball.vx = -Math.abs(ball.vx) * PHYSICS.railRestitution; ball.vy *= PHYSICS.railTangentRetention; rail = true; }
-    if (!inHorizontalMouth && ball.y - r < TABLE.top) { impactSpeed = Math.max(impactSpeed, Math.abs(ball.vy)); ball.y = TABLE.top + r; ball.vy = Math.abs(ball.vy) * PHYSICS.railRestitution; ball.vx *= PHYSICS.railTangentRetention; rail = true; }
-    if (!inHorizontalMouth && ball.y + r > TABLE.bottom) { impactSpeed = Math.max(impactSpeed, Math.abs(ball.vy)); ball.y = TABLE.bottom - r; ball.vy = -Math.abs(ball.vy) * PHYSICS.railRestitution; ball.vx *= PHYSICS.railTangentRetention; rail = true; }
+    if (!inVerticalMouth && ball.x - r < TABLE.left) { ball.x = TABLE.left + r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, 1, 0)); rail = true; }
+    if (!inVerticalMouth && ball.x + r > TABLE.right) { ball.x = TABLE.right - r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, -1, 0)); rail = true; }
+    if (!inHorizontalMouth && ball.y - r < TABLE.top) { ball.y = TABLE.top + r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, 0, 1)); rail = true; }
+    if (!inHorizontalMouth && ball.y + r > TABLE.bottom) { ball.y = TABLE.bottom - r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, 0, -1)); rail = true; }
     if (rail && this.shot?.firstHit !== null && !this.shot?.railHits.includes(ball.id)) this.shot?.railHits.push(ball.id);
     if (rail && impactSpeed > 18) this.eventCallback?.({ type: 'rail-collision', intensity: this.normalizeImpact(impactSpeed, 850, 0.06) });
+  }
+
+  private bounceRail(ball: Ball, normalX: number, normalY: number) {
+    const normalVelocity = ball.vx * normalX + ball.vy * normalY;
+    if (normalVelocity >= 0) return 0;
+    const impactSpeed = -normalVelocity;
+    const normalImpulse = -(1 + PHYSICS.railRestitution) * normalVelocity;
+    ball.vx += normalImpulse * normalX;
+    ball.vy += normalImpulse * normalY;
+
+    const tangentX = -normalY;
+    const tangentY = normalX;
+    const contactSlip = ball.vx * tangentX + ball.vy * tangentY - TABLE.ballRadius * ball.wz;
+    const maximumFrictionImpulse = PHYSICS.railFriction * normalImpulse;
+    const frictionImpulse = Math.max(-maximumFrictionImpulse, Math.min(maximumFrictionImpulse, -contactSlip / 3.5));
+    ball.vx += frictionImpulse * tangentX;
+    ball.vy += frictionImpulse * tangentY;
+    ball.wz -= 2.5 * frictionImpulse / TABLE.ballRadius;
+    return impactSpeed;
   }
 
   private applyPocketAttraction(ball: Ball, dt: number) {
@@ -220,6 +324,20 @@ export class PoolPhysics {
       a.vy -= impulse * ny;
       b.vx += impulse * nx;
       b.vy += impulse * ny;
+
+      const tangentX = -ny;
+      const tangentY = nx;
+      const tangentialContactSpeed = (a.vx - b.vx) * tangentX + (a.vy - b.vy) * tangentY
+        + TABLE.ballRadius * (a.wz + b.wz);
+      const maximumFrictionImpulse = PHYSICS.ballFriction * impulse;
+      const frictionImpulse = Math.max(-maximumFrictionImpulse, Math.min(maximumFrictionImpulse, -tangentialContactSpeed / 7));
+      a.vx += frictionImpulse * tangentX;
+      a.vy += frictionImpulse * tangentY;
+      b.vx -= frictionImpulse * tangentX;
+      b.vy -= frictionImpulse * tangentY;
+      const angularImpulse = 2.5 * frictionImpulse / TABLE.ballRadius;
+      a.wz += angularImpulse;
+      b.wz += angularImpulse;
       if (closingSpeed > 12) this.eventCallback?.({ type: 'ball-collision', intensity: this.normalizeImpact(closingSpeed, 900, 0.05) });
     }
     if (this.shot?.firstHit === null) {

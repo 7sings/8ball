@@ -3,12 +3,23 @@ export type BallGroup = 'solid' | 'stripe';
 
 export interface Vec2 { x: number; y: number }
 
+export interface CueContact {
+  x: number;
+  y: number;
+}
+
 export interface Ball extends Vec2 {
   id: number;
   vx: number;
   vy: number;
+  wx: number;
+  wy: number;
+  wz: number;
   active: boolean;
-  rotation: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
 }
 
 export interface ShotRecord {

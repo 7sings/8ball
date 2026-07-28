@@ -1,7 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const PROTOCOL_VERSION = 5;
+const PROTOCOL_VERSION = 8;
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_CUE_OFFSET = 0.82;
 const ROOM_STORAGE_KEY = 'room';
 const PLAYER_TAG = 'player';
 const PALETTE = ['#55d6ff', '#ff6e7f'] as const;
@@ -14,7 +15,13 @@ interface Ball {
   y: number;
   vx: number;
   vy: number;
-  rotation: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
   active: boolean;
 }
 
@@ -177,9 +184,13 @@ export class PoolRoom extends DurableObject<Env> {
       const x = Number((message.point as { x?: unknown } | undefined)?.x);
       const y = Number((message.point as { y?: unknown } | undefined)?.y);
       const power = Number(message.power);
-      if (![x, y, power].every(Number.isFinite)) return;
+      const contact = message.contact as { x?: unknown; y?: unknown } | undefined;
+      const contactX = Number(contact?.x || 0);
+      const contactY = Number(contact?.y || 0);
+      if (![x, y, power, contactX, contactY].every(Number.isFinite)) return;
       if (x < -100 || x > 740 || y < -100 || y > 1100 || power < 0 || power > 1) return;
-      this.broadcastExcept(socket, { type: 'aiming', active: true, point: { x, y }, power, playerIndex: player.index });
+      if (Math.hypot(contactX, contactY) > MAX_CUE_OFFSET + 0.001) return;
+      this.broadcastExcept(socket, { type: 'aiming', active: true, point: { x, y }, power, contact: { x: contactX, y: contactY }, playerIndex: player.index });
       return;
     }
 
@@ -195,11 +206,17 @@ export class PoolRoom extends DurableObject<Env> {
       const vx = Number(velocity?.x);
       const vy = Number(velocity?.y);
       const speed = Math.hypot(vx, vy);
-      if (!Number.isFinite(vx) || !Number.isFinite(vy) || speed < 1 || speed > 1400) {
+      if (!Number.isFinite(vx) || !Number.isFinite(vy) || speed < 1 || speed > 2600) {
         return this.rejectShot(socket, '击球数据无效，请重新瞄准');
       }
       const shotId = String(message.shotId || '');
       if (!shotId || shotId.length > 80) return this.rejectShot(socket, '击球编号无效');
+      const contact = message.contact as { x?: unknown; y?: unknown } | undefined;
+      const contactX = Number(contact?.x || 0);
+      const contactY = Number(contact?.y || 0);
+      if (![contactX, contactY].every(Number.isFinite) || Math.hypot(contactX, contactY) > MAX_CUE_OFFSET + 0.001) {
+        return this.rejectShot(socket, '母球击点数据无效，请重新选择');
+      }
 
       this.room.moving = true;
       this.room.activeShotId = shotId;
@@ -210,6 +227,7 @@ export class PoolRoom extends DurableObject<Env> {
         shotId,
         timestamp: Number.isFinite(Number(message.timestamp)) ? Number(message.timestamp) : Date.now(),
         velocity: { x: vx, y: vy },
+        contact: { x: contactX, y: contactY },
         playerIndex: player.index,
         snapshot: this.room.snapshot,
       };
@@ -406,12 +424,27 @@ const normalizeBalls = (balls: unknown): Ball[] | null => {
     const y = Number(ball?.y);
     const vx = Number(ball?.vx);
     const vy = Number(ball?.vy);
-    const rotation = Number(ball?.rotation || 0);
+    const wx = Number(ball?.wx || 0);
+    const wy = Number(ball?.wy || 0);
+    const wz = Number(ball?.wz || 0);
+    const qx = Number(ball?.qx || 0);
+    const qy = Number(ball?.qy || 0);
+    const qz = Number(ball?.qz || 0);
+    const qw = Number(ball?.qw ?? 1);
     if (!Number.isInteger(id) || id < 0 || id > 15 || ids.has(id)) return null;
-    if (![x, y, vx, vy, rotation].every(Number.isFinite)) return null;
+    if (![x, y, vx, vy, wx, wy, wz, qx, qy, qz, qw].every(Number.isFinite)) return null;
     if (x < -100 || x > 740 || y < -100 || y > 1100 || Math.abs(vx) > 2000 || Math.abs(vy) > 2000) return null;
+    if (Math.abs(wx) > 1000 || Math.abs(wy) > 1000 || Math.abs(wz) > 1000) return null;
+    const quaternionLength = Math.hypot(qx, qy, qz, qw) || 1;
     ids.add(id);
-    normalized.push({ id, x, y, vx, vy, rotation, active: Boolean(ball?.active) });
+    normalized.push({
+      id, x, y, vx, vy, wx, wy, wz,
+      qx: qx / quaternionLength,
+      qy: qy / quaternionLength,
+      qz: qz / quaternionLength,
+      qw: qw / quaternionLength,
+      active: Boolean(ball?.active),
+    });
   }
   return normalized;
 };
