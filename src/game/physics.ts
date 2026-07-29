@@ -1,4 +1,5 @@
-import { PHYSICS, POCKETS, TABLE } from './constants';
+import { CUSHION_JAWS, CUSHION_SEGMENTS, PHYSICS, POCKETS, TABLE } from './constants';
+import { findCapturingPocket, isPocketApproach } from './table-geometry';
 import type { Ball, CueContact, ShotRecord, Vec2 } from './types';
 
 export type PhysicsEvent =
@@ -32,10 +33,10 @@ const orientBall = (ball: Ball, dt: number) => {
 };
 
 export const createRack = (): Ball[] => {
-  const balls: Ball[] = [{ id: 0, x: TABLE.centerX, y: 270, vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true, qx: 0, qy: 0, qz: 0, qw: 1 }];
+  const balls: Ball[] = [{ id: 0, x: TABLE.centerX, y: 310, vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true, qx: 0, qy: 0, qz: 0, qw: 1 }];
   const rows = [[1], [9, 2], [3, 8, 10], [11, 4, 12, 5], [6, 13, 7, 14, 15]];
   const spacing = TABLE.ballRadius * 2 + 0.6;
-  const startY = 690;
+  const startY = 810;
   rows.forEach((row, rowIndex) => {
     row.forEach((id, column) => {
       balls.push({
@@ -162,9 +163,12 @@ export class PoolPhysics {
   respotBall(id: number) {
     const ball = this.balls.find((item) => item.id === id);
     if (!ball) return;
-    const candidates = new Array(20).fill(0).map((_, i) => ({ x: TABLE.centerX, y: 690 + i * 25 }));
+    const candidates = new Array(20).fill(0).map((_, i) => ({
+      x: TABLE.centerX,
+      y: 810 + (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 25,
+    }));
     const point = candidates.find((candidate) => !this.balls.some((other) => other.active && other.id !== id && Math.hypot(other.x - candidate.x, other.y - candidate.y) < TABLE.ballRadius * 2.05));
-    Object.assign(ball, { ...(point || { x: TABLE.centerX, y: 690 }), vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true });
+    Object.assign(ball, { ...(point || { x: TABLE.centerX, y: 810 }), vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true });
     this.pocketDrops.delete(id);
   }
 
@@ -176,6 +180,8 @@ export class PoolPhysics {
     const subDt = dt / subSteps;
 
     for (let subStep = 0; subStep < subSteps; subStep++) {
+      const previousPositions = new Map<number, Vec2>();
+      for (const ball of active) if (ball.active) previousPositions.set(ball.id, { x: ball.x, y: ball.y });
       if (this.shot) {
         for (const ball of active) if (ball.active) this.applyPocketAttraction(ball, subDt);
       }
@@ -196,6 +202,12 @@ export class PoolPhysics {
             if (active[j].active) this.handleBallCollision(active[i], active[j]);
           }
         }
+      }
+      for (const ball of active) if (ball.active) this.handlePocketOrRail(ball);
+      for (const ball of active) {
+        if (!ball.active) continue;
+        const previous = previousPositions.get(ball.id);
+        if (previous) this.recoverEscapedBall(ball, previous);
       }
       for (const ball of active) if (ball.active) this.applyTableFriction(ball, subDt);
     }
@@ -241,7 +253,7 @@ export class PoolPhysics {
   }
 
   private handlePocketOrRail(ball: Ball) {
-    const pocket = POCKETS.find((item) => Math.hypot(ball.x - item.x, ball.y - item.y) < PHYSICS.pocketCaptureRadius);
+    const pocket = findCapturingPocket(ball);
     if (pocket) {
       const pocketSpeed = Math.hypot(ball.vx, ball.vy);
       const capturedBall = { ...ball };
@@ -260,22 +272,57 @@ export class PoolPhysics {
       return;
     }
 
-    const r = TABLE.ballRadius;
-    const mouthHalfWidth = TABLE.pocketRadius + r;
-    const inHorizontalMouth = POCKETS.some((pocketItem) =>
-      (pocketItem.y === TABLE.top || pocketItem.y === TABLE.bottom) && Math.abs(ball.x - pocketItem.x) < mouthHalfWidth);
-    const inVerticalMouth = POCKETS.some((pocketItem) =>
-      Math.abs(pocketItem.x - TABLE.left) <= 4 || Math.abs(pocketItem.x - TABLE.right) <= 4
-        ? Math.abs(ball.y - pocketItem.y) < mouthHalfWidth
-        : false);
     let rail = false;
     let impactSpeed = 0;
-    if (!inVerticalMouth && ball.x - r < TABLE.left) { ball.x = TABLE.left + r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, 1, 0)); rail = true; }
-    if (!inVerticalMouth && ball.x + r > TABLE.right) { ball.x = TABLE.right - r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, -1, 0)); rail = true; }
-    if (!inHorizontalMouth && ball.y - r < TABLE.top) { ball.y = TABLE.top + r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, 0, 1)); rail = true; }
-    if (!inHorizontalMouth && ball.y + r > TABLE.bottom) { ball.y = TABLE.bottom - r; impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, 0, -1)); rail = true; }
+
+    for (const segment of CUSHION_SEGMENTS) {
+      const segmentX = segment.x2 - segment.x1;
+      const segmentY = segment.y2 - segment.y1;
+      const lengthSquared = segmentX * segmentX + segmentY * segmentY;
+      const projection = ((ball.x - segment.x1) * segmentX + (ball.y - segment.y1) * segmentY) / lengthSquared;
+      if (projection < 0 || projection > 1) continue;
+      const signedDistance = (ball.x - segment.x1) * segment.normalX + (ball.y - segment.y1) * segment.normalY;
+      if (signedDistance >= TABLE.ballRadius) continue;
+      const correction = TABLE.ballRadius - signedDistance;
+      ball.x += segment.normalX * correction;
+      ball.y += segment.normalY * correction;
+      impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, segment.normalX, segment.normalY));
+      rail = true;
+    }
+
+    const jawCollisionRadius = TABLE.ballRadius + TABLE.jawRadius;
+    for (const jaw of CUSHION_JAWS) {
+      const dx = ball.x - jaw.x;
+      const dy = ball.y - jaw.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance >= jawCollisionRadius) continue;
+      const fallbackX = TABLE.centerX - jaw.x;
+      const fallbackY = TABLE.centerY - jaw.y;
+      const fallbackLength = Math.hypot(fallbackX, fallbackY) || 1;
+      const normalX = distance > 0.0001 ? dx / distance : fallbackX / fallbackLength;
+      const normalY = distance > 0.0001 ? dy / distance : fallbackY / fallbackLength;
+      ball.x = jaw.x + normalX * jawCollisionRadius;
+      ball.y = jaw.y + normalY * jawCollisionRadius;
+      impactSpeed = Math.max(impactSpeed, this.bounceRail(ball, normalX, normalY));
+      rail = true;
+    }
+
     if (rail && this.shot?.firstHit !== null && !this.shot?.railHits.includes(ball.id)) this.shot?.railHits.push(ball.id);
     if (rail && impactSpeed > 18) this.eventCallback?.({ type: 'rail-collision', intensity: this.normalizeImpact(impactSpeed, 850, 0.06) });
+  }
+
+  private recoverEscapedBall(ball: Ball, previous: Vec2) {
+    const margin = TABLE.ballRadius;
+    const escaped = ball.x < TABLE.left - margin || ball.x > TABLE.right + margin
+      || ball.y < TABLE.top - margin || ball.y > TABLE.bottom + margin;
+    if (!escaped) return;
+    const attempted = { x: ball.x, y: ball.y };
+    ball.x = previous.x;
+    ball.y = previous.y;
+    if (attempted.x < TABLE.left - margin) this.bounceRail(ball, 1, 0);
+    else if (attempted.x > TABLE.right + margin) this.bounceRail(ball, -1, 0);
+    if (attempted.y < TABLE.top - margin) this.bounceRail(ball, 0, 1);
+    else if (attempted.y > TABLE.bottom + margin) this.bounceRail(ball, 0, -1);
   }
 
   private bounceRail(ball: Ball, normalX: number, normalY: number) {
@@ -301,6 +348,7 @@ export class PoolPhysics {
     let nearest: Vec2 = POCKETS[0];
     let distance = Number.POSITIVE_INFINITY;
     for (const pocket of POCKETS) {
+      if (!isPocketApproach(ball, pocket)) continue;
       const nextDistance = Math.hypot(ball.x - pocket.x, ball.y - pocket.y);
       if (nextDistance < distance) { distance = nextDistance; nearest = pocket; }
     }

@@ -42,6 +42,20 @@
 - 力度条填充与旋转向量
 - 赛果标题和反馈说明
 
+## Runtime Crops / 运行时裁切素材
+
+| File | Source | Strategy | Usage |
+|---|---|---|---|
+| `player-avatar-1.png` | `all-assets.png` 左上蓝色玩家头像 | 原图可见元素裁切 | 玩家 1 与大厅身份预览 |
+| `player-avatar-2.png` | `all-assets.png` 顶部红色玩家头像 | 原图可见元素裁切 | 玩家 2 |
+| `table-frame.png` | `groups/table.png` 独立球桌产物 | 原图木框/袋口保留，示例球具所在台呢区域透明化，顶部被球杆遮挡框体由对称边框修复；袋口仅保留本体范围，排除原图台呢暗晕 | Canvas 球桌前景框架；动态台呢、球、瞄准线在下层绘制 |
+| `cue.png` | `all-assets.png` 底部第一根经典木质球杆 | 原图可见元素裁切 + 暗色背景抠除 | Canvas 瞄准球杆，保持原始长宽比 |
+| `power-gradient.png` | `all-assets.png` 底部力度条彩色分段 | 原图可见元素裁切并旋转为竖向 | 右侧下拉力度条动态填充 |
+| `spin-dial.png` | `all-assets.png` 底部 SPIN 刻度盘 | 原图可见元素裁切 | 母球击点刻度外圈与视觉底盘 |
+| `control-sound.png` | `all-assets.png` 右上 SOUND 按钮 | 原图可见元素裁切 | 声音开关按钮 |
+| `control-menu.png` | `all-assets.png` 右上 MENU 按钮 | 原图可见元素裁切 | 规则入口按钮 |
+| `control-exit.png` | `all-assets.png` 右侧 EXIT 按钮 | 原图可见元素裁切 | 返回大厅按钮 |
+
 ## Not Extracted / 不作为图片输出的内容
 
 - 全屏暗色渐变背景

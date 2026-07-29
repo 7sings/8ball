@@ -1,24 +1,56 @@
 export const TABLE = {
   width: 640,
-  height: 1000,
-  left: 55,
-  right: 585,
-  top: 55,
-  bottom: 945,
+  height: 1160,
+  left: 70,
+  right: 570,
+  top: 70,
+  bottom: 1090,
   centerX: 320,
-  centerY: 500,
+  centerY: 580,
   ballRadius: 15,
-  pocketRadius: 24,
+  pocketRadius: 30,
+  jawRadius: 10,
+  cornerMouthOffset: 44,
+  sideMouthHalfWidth: 46,
 } as const;
 
 export const POCKETS = [
-  { x: TABLE.left, y: TABLE.top },
-  { x: TABLE.right, y: TABLE.top },
-  { x: TABLE.left - 3, y: TABLE.centerY },
-  { x: TABLE.right + 3, y: TABLE.centerY },
-  { x: TABLE.left, y: TABLE.bottom },
-  { x: TABLE.right, y: TABLE.bottom },
+  { x: 58, y: 58 },
+  { x: 582, y: 58 },
+  { x: 58, y: TABLE.centerY },
+  { x: 582, y: TABLE.centerY },
+  { x: 58, y: 1102 },
+  { x: 582, y: 1102 },
 ] as const;
+
+export interface CushionSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  normalX: number;
+  normalY: number;
+}
+
+const corner = TABLE.cornerMouthOffset;
+const side = TABLE.sideMouthHalfWidth;
+
+export const CUSHION_SEGMENTS: CushionSegment[] = [
+  { x1: TABLE.left + corner, y1: TABLE.top, x2: TABLE.right - corner, y2: TABLE.top, normalX: 0, normalY: 1 },
+  { x1: TABLE.left + corner, y1: TABLE.bottom, x2: TABLE.right - corner, y2: TABLE.bottom, normalX: 0, normalY: -1 },
+  { x1: TABLE.left, y1: TABLE.top + corner, x2: TABLE.left, y2: TABLE.centerY - side, normalX: 1, normalY: 0 },
+  { x1: TABLE.left, y1: TABLE.centerY + side, x2: TABLE.left, y2: TABLE.bottom - corner, normalX: 1, normalY: 0 },
+  { x1: TABLE.right, y1: TABLE.top + corner, x2: TABLE.right, y2: TABLE.centerY - side, normalX: -1, normalY: 0 },
+  { x1: TABLE.right, y1: TABLE.centerY + side, x2: TABLE.right, y2: TABLE.bottom - corner, normalX: -1, normalY: 0 },
+];
+
+export const CUSHION_JAWS = CUSHION_SEGMENTS.reduce<Array<{ x: number; y: number }>>((points, segment) => {
+  const candidates = [{ x: segment.x1, y: segment.y1 }, { x: segment.x2, y: segment.y2 }];
+  for (const candidate of candidates) {
+    if (!points.some((point) => point.x === candidate.x && point.y === candidate.y)) points.push(candidate);
+  }
+  return points;
+}, []);
 
 export const PHYSICS = {
   fixedStep: 1 / 120,
@@ -40,8 +72,8 @@ export const PHYSICS = {
   followSpinScale: 2.65,
   sideSpinScale: 2.15,
   settleFrames: 18,
-  pocketCaptureRadius: 29,
-  pocketAttractionRadius: 57,
+  pocketCaptureRadius: 34,
+  pocketAttractionRadius: 62,
   pocketAttractionStrength: 2450,
   pocketFunnelDragPerSecond: 0.34,
   pocketDropDuration: 0.35,

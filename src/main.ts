@@ -7,7 +7,9 @@ import { drawTable, type AimState, type PocketDropEffect } from './game/render';
 import { createGameState, remainingFor, resolveShot } from './game/rules';
 import type { Ball, CueContact, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
-const PROTOCOL_VERSION = 8;
+const PROTOCOL_VERSION = 9;
+const NICKNAME_PREFIXES = ['清风', '星河', '赤焰', '青竹', '飞鱼', '月影', '闪电', '云雀'];
+const NICKNAME_SUFFIXES = ['球手', '猎手', '大师', '小将', '先锋', '玩家', '神杆', '新星'];
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing app root');
@@ -17,7 +19,7 @@ app.innerHTML = `
     <section class="game-card" aria-label="中八台球游戏">
       <header class="scoreboard">
         <div class="player player-one" data-player="0">
-          <span class="avatar">P1</span>
+          <span class="avatar avatar-one" role="img" aria-label="玩家 1 头像"></span>
           <span class="player-copy"><strong id="player-0-name">玩家 1</strong><small id="player-0-group">未分组</small><span class="target-balls" id="player-0-targets"></span></span>
           <b id="player-0-left">7</b>
         </div>
@@ -25,13 +27,13 @@ app.innerHTML = `
         <div class="player player-two" data-player="1">
           <b id="player-1-left">7</b>
           <span class="player-copy"><strong id="player-1-name">玩家 2</strong><small id="player-1-group">未分组</small><span class="target-balls" id="player-1-targets"></span></span>
-          <span class="avatar">P2</span>
+          <span class="avatar avatar-two" role="img" aria-label="玩家 2 头像"></span>
         </div>
       </header>
 
       <div class="table-wrap">
         <div class="table-stage">
-          <canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas>
+          <canvas id="table" width="640" height="1160" aria-label="台球桌"></canvas>
           <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
           <div class="shot-banner" id="shot-banner" aria-live="polite"><strong id="shot-banner-title">漂亮进球!</strong><small id="shot-banner-copy">NICE SHOT</small></div>
         </div>
@@ -48,10 +50,10 @@ app.innerHTML = `
       </div>
 
       <footer class="control-bar">
-        <button class="icon-button" id="back-button" aria-label="返回大厅">退出</button>
+        <button class="icon-button asset-button exit-button" id="back-button" aria-label="返回大厅" title="退出"></button>
         <div class="shot-copy"><strong id="status-title">调整角度与击点</strong><small id="status-message">拖动台面瞄准，下拉右侧力度条击球</small></div>
-        <button class="icon-button sound-button" id="sound-button" aria-label="切换声音">声音开</button>
-        <button class="icon-button" id="rules-button" aria-label="查看规则">规则</button>
+        <button class="icon-button asset-button sound-button" id="sound-button" aria-label="关闭声音" title="声音"></button>
+        <button class="icon-button asset-button rules-button" id="rules-button" aria-label="查看规则" title="规则"></button>
       </footer>
     </section>
   </main>
@@ -62,7 +64,10 @@ app.innerHTML = `
       <p class="eyebrow">TOP-DOWN BILLIARDS</p>
       <h1>中八台球</h1>
       <p class="lead">一张球桌，三种玩法。角度、力度与母球击点独立控制，支持触屏与鼠标。</p>
-      <label class="field"><span>你的昵称</span><input id="nickname" maxlength="12" autocomplete="nickname" value="球友" /></label>
+      <div class="identity-card">
+        <span class="identity-avatar" aria-hidden="true"></span>
+        <label class="field identity-field"><span>你的用户名 <small>最多 8 个字符</small></span><span class="nickname-entry"><input id="nickname" maxlength="8" autocomplete="nickname" /><button id="random-nickname" type="button">换一个</button></span></label>
+      </div>
       <div class="mode-grid">
         <button class="mode-card primary" data-mode="local"><b>本地双人</b><span>同一设备轮流击球</span></button>
         <button class="mode-card" data-mode="practice"><b>练习模式</b><span>不换回合，自由练球</span></button>
@@ -134,6 +139,8 @@ let pocketedObjectCount = 0;
 let pocketDrops: Array<PocketDropEffect & { collected: boolean }> = [];
 const pocketFlightNodes = new Set<HTMLElement>();
 const pocketRackPending = new Set<number>();
+const pocketRackSlots = new Map<number, number>();
+const POCKET_RACK_SLOT_COUNT = 15;
 
 physics.onSettled(handleSettled);
 physics.onEvent(handlePhysicsEvent);
@@ -142,6 +149,28 @@ function byId(id: string) {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing #${id}`);
   return element;
+}
+
+function normalizeNickname(value: string) {
+  return Array.from(value.trim()).slice(0, 8).join('');
+}
+
+function randomNickname() {
+  const prefix = NICKNAME_PREFIXES[Math.floor(Math.random() * NICKNAME_PREFIXES.length)];
+  const suffix = NICKNAME_SUFFIXES[Math.floor(Math.random() * NICKNAME_SUFFIXES.length)];
+  return `${prefix}${suffix}`;
+}
+
+function currentNickname() {
+  const input = byId('nickname') as HTMLInputElement;
+  const nickname = normalizeNickname(input.value);
+  if (nickname) {
+    input.value = nickname;
+    return nickname;
+  }
+  const generated = randomNickname();
+  input.value = generated;
+  return generated;
 }
 
 function defaultPlayers(): PlayerInfo[] {
@@ -188,7 +217,7 @@ function beginGame(nextMode: GameMode) {
   mode = nextMode;
   game = createGameState(nextMode);
   players = defaultPlayers();
-  const nickname = (byId('nickname') as HTMLInputElement).value.trim() || '球友';
+  const nickname = currentNickname();
   players[0].nickname = nickname;
   if (nextMode === 'practice') players[1].nickname = '练习记录';
   physics.setBalls(createRack());
@@ -218,7 +247,10 @@ function handlePhysicsEvent(event: PhysicsEvent) {
       duration: PHYSICS.pocketDropDuration * 1000,
       collected: false,
     });
-    if (event.ballId !== 0) pocketRackPending.add(event.ballId);
+    if (event.ballId !== 0) {
+      pocketRackPending.add(event.ballId);
+      assignPocketRackSlot(event.ballId);
+    }
     showPocketBanner(event.ballId);
     navigator.vibrate?.(event.ballId === 0 ? 16 : 9);
   }
@@ -251,8 +283,8 @@ function clearPocketFeedback(resetRack = false) {
   pocketFlightNodes.forEach((node) => node.remove());
   pocketFlightNodes.clear();
   if (resetRack) {
-    elements.pocketRack.replaceChildren();
-    elements.pocketRack.setAttribute('aria-label', '已落袋目标球');
+    pocketRackSlots.clear();
+    renderPocketRack(true);
   } else renderPocketRack();
 }
 
@@ -270,25 +302,54 @@ function canvasPointToClient(point: Vec2) {
   };
 }
 
-function renderPocketRack() {
-  const pocketedIds = physics.balls
-    .filter((ball) => ball.id !== 0 && !ball.active && !pocketRackPending.has(ball.id))
-    .map((ball) => ball.id)
-    .sort((a, b) => a - b);
-  const icons = pocketedIds.map((ballId) => {
+function assignPocketRackSlot(ballId: number) {
+  const existingSlot = pocketRackSlots.get(ballId);
+  if (existingSlot !== undefined) return existingSlot;
+  const occupiedSlots = new Set(pocketRackSlots.values());
+  for (let slotIndex = 0; slotIndex < POCKET_RACK_SLOT_COUNT; slotIndex += 1) {
+    if (!occupiedSlots.has(slotIndex)) {
+      pocketRackSlots.set(ballId, slotIndex);
+      return slotIndex;
+    }
+  }
+  return -1;
+}
+
+function renderPocketRack(forceEmpty = false) {
+  const inactiveBallIds = forceEmpty
+    ? []
+    : physics.balls.filter((ball) => ball.id !== 0 && !ball.active).map((ball) => ball.id);
+  const inactiveBallIdSet = new Set(inactiveBallIds);
+  for (const ballId of pocketRackSlots.keys()) {
+    if (!inactiveBallIdSet.has(ballId)) pocketRackSlots.delete(ballId);
+  }
+  inactiveBallIds.forEach(assignPocketRackSlot);
+  const ballIdBySlot = new Map(Array.from(pocketRackSlots, ([ballId, slotIndex]) => [slotIndex, ballId]));
+  const icons = Array.from({ length: POCKET_RACK_SLOT_COUNT }, (_, slotIndex) => {
     const icon = document.createElement('span');
-    icon.className = 'target-ball';
-    icon.setAttribute('style', ballSpriteStyle(ballId));
-    icon.title = `${ballId} 号球已落袋`;
+    icon.className = 'target-ball pocket-slot';
+    icon.dataset.slot = String(slotIndex);
+    const ballId = ballIdBySlot.get(slotIndex);
+    if (ballId === undefined || pocketRackPending.has(ballId)) {
+      icon.classList.add('reserved');
+      icon.setAttribute('aria-hidden', 'true');
+    } else {
+      icon.setAttribute('style', ballSpriteStyle(ballId));
+      icon.title = `${ballId} 号球已落袋`;
+    }
     return icon;
   });
   elements.pocketRack.replaceChildren(...icons);
-  elements.pocketRack.setAttribute('aria-label', pocketedIds.length ? `已落袋 ${pocketedIds.length} 颗目标球` : '暂无目标球落袋');
+  const displayedCount = inactiveBallIds.filter((ballId) => !pocketRackPending.has(ballId)).length;
+  elements.pocketRack.setAttribute('aria-label', displayedCount ? `已落袋 ${displayedCount} 颗目标球` : '暂无目标球落袋');
 }
 
 function launchBallToRack(effect: PocketDropEffect) {
   if (effect.ball.id === 0) return;
-  const targetRect = elements.pocketRack.getBoundingClientRect();
+  const slotIndex = assignPocketRackSlot(effect.ball.id);
+  renderPocketRack();
+  const targetNode = elements.pocketRack.querySelector<HTMLElement>(`[data-slot="${slotIndex}"]`);
+  const targetRect = targetNode?.getBoundingClientRect() ?? elements.pocketRack.getBoundingClientRect();
   if (!targetRect.width || !targetRect.height || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     pocketRackPending.delete(effect.ball.id);
     renderPocketRack();
@@ -351,7 +412,7 @@ function handleSettled(shot: Parameters<typeof resolveShot>[1]) {
   const resolution = resolveShot(game, shot, beforeShot);
   game = resolution.state;
   if (resolution.respotEight) physics.respotBall(8);
-  if (resolution.respotCue) physics.placeCue({ x: TABLE.centerX, y: 270 });
+  if (resolution.respotCue) physics.placeCue({ x: TABLE.centerX, y: 310 });
   if (mode === 'practice') game.ballInHand = false;
   authoritativeShot = true;
   updateHud();
@@ -466,7 +527,7 @@ function setCueContact(contact: CueContact, shouldSync = true) {
   const length = Math.hypot(contact.x, contact.y);
   const scale = length > PHYSICS.maxCueOffset ? PHYSICS.maxCueOffset / length : 1;
   cueContact = { x: contact.x * scale, y: contact.y * scale };
-  const visualRange = 37 / PHYSICS.maxCueOffset;
+  const visualRange = 27 / PHYSICS.maxCueOffset;
   elements.spinMarker.style.left = `${50 + cueContact.x * visualRange}%`;
   elements.spinMarker.style.top = `${50 - cueContact.y * visualRange}%`;
   const vertical = cueContact.y > 0.18 ? '高杆' : cueContact.y < -0.18 ? '低杆' : '';
@@ -627,7 +688,7 @@ elements.powerMeter.addEventListener('keydown', (event) => {
 
 const updateSpinFromPointer = (event: PointerEvent) => {
   const rect = elements.spinBall.getBoundingClientRect();
-  const radius = Math.min(rect.width, rect.height) / 2;
+  const radius = Math.min(rect.width, rect.height) * 0.32;
   setCueContact({
     x: (event.clientX - (rect.left + rect.width / 2)) / radius * PHYSICS.maxCueOffset,
     y: ((rect.top + rect.height / 2) - event.clientY) / radius * PHYSICS.maxCueOffset,
@@ -668,6 +729,7 @@ function updateHud() {
     const node = document.querySelector<HTMLElement>(`[data-player="${index}"]`);
     node?.style.setProperty('--player-color', player.color);
     node?.classList.toggle('active', game.winner === null && game.turnIndex === index);
+    node?.querySelector<HTMLElement>('.avatar')?.setAttribute('aria-label', `${player.nickname}头像`);
   });
   renderPocketRack();
   const current = players[game.turnIndex] || players[0];
@@ -722,7 +784,7 @@ async function connect(action: 'create' | 'join') {
   setConnecting(true);
   connectionLost = false;
   elements.lobbyStatus.textContent = action === 'create' ? '正在创建边缘房间…' : '正在连接边缘房间…';
-  const nickname = (byId('nickname') as HTMLInputElement).value.trim() || '球友';
+  const nickname = currentNickname();
   let code = (byId('room-code') as HTMLInputElement).value.trim().toUpperCase();
 
   try {
@@ -904,13 +966,27 @@ function returnToLobby() {
   elements.waiting.classList.add('hidden'); elements.rules.classList.add('hidden'); elements.result.classList.add('hidden'); elements.lobby.classList.remove('hidden');
 }
 
+const nicknameInput = byId('nickname') as HTMLInputElement;
+let nicknameComposing = false;
+nicknameInput.value = randomNickname();
+nicknameInput.addEventListener('compositionstart', () => { nicknameComposing = true; });
+nicknameInput.addEventListener('compositionend', () => { nicknameComposing = false; nicknameInput.value = normalizeNickname(nicknameInput.value); });
+nicknameInput.addEventListener('input', () => { if (!nicknameComposing) nicknameInput.value = normalizeNickname(nicknameInput.value); });
+nicknameInput.addEventListener('blur', () => { if (!normalizeNickname(nicknameInput.value)) nicknameInput.value = randomNickname(); });
+byId('random-nickname').addEventListener('click', () => { nicknameInput.value = randomNickname(); nicknameInput.focus(); nicknameInput.select(); });
 document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => button.addEventListener('click', () => beginGame(button.dataset.mode as GameMode)));
 byId('create-room').addEventListener('click', () => { void connect('create'); });
 byId('join-room').addEventListener('click', () => { void connect('join'); });
 byId('rules-button').addEventListener('click', () => elements.rules.classList.remove('hidden'));
-byId('sound-button').textContent = poolAudio.isEnabled() ? '声音开' : '声音关';
+const soundButton = byId('sound-button');
+const updateSoundButton = (enabled: boolean) => {
+  soundButton.classList.toggle('muted', !enabled);
+  soundButton.setAttribute('aria-label', enabled ? '关闭声音' : '开启声音');
+  soundButton.setAttribute('aria-pressed', String(enabled));
+};
+updateSoundButton(poolAudio.isEnabled());
 byId('sound-button').addEventListener('click', () => {
-  byId('sound-button').textContent = poolAudio.toggle() ? '声音开' : '声音关';
+  updateSoundButton(poolAudio.toggle());
 });
 byId('back-button').addEventListener('click', returnToLobby);
 byId('cancel-wait').addEventListener('click', returnToLobby);
@@ -918,6 +994,11 @@ byId('result-exit').addEventListener('click', returnToLobby);
 byId('play-again').addEventListener('click', resetGame);
 byId('room-code-display').addEventListener('click', async () => { await navigator.clipboard?.writeText(roomCode); flashStatus('房间码已复制'); });
 document.querySelectorAll<HTMLElement>('[data-close]').forEach((button) => button.addEventListener('click', () => byId(button.dataset.close || '').classList.add('hidden')));
+document.addEventListener('contextmenu', (event) => {
+  if (event.target instanceof HTMLInputElement) return;
+  event.preventDefault();
+});
+document.addEventListener('dragstart', (event) => event.preventDefault());
 
 function frame(now: number) {
   physics.update((now - lastFrame) / 1000);

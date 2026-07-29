@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const PROTOCOL_VERSION = 8;
+const PROTOCOL_VERSION = 9;
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_CUE_OFFSET = 0.82;
 const ROOM_STORAGE_KEY = 'room';
@@ -78,6 +78,11 @@ const generateRoomCode = () => {
   const bytes = new Uint8Array(3);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('').toUpperCase();
+};
+
+const normalizeNickname = (value: string | null) => {
+  const nickname = Array.from((value || '').trim()).slice(0, 8).join('');
+  return nickname || '球友';
 };
 
 const createRoom = async (request: Request, env: Env) => {
@@ -311,7 +316,7 @@ export class PoolRoom extends DurableObject<Env> {
     const index = players.length;
     const attachment: PlayerAttachment = {
       playerId: crypto.randomUUID(),
-      nickname: (url.searchParams.get('nickname') || '球友').trim().slice(0, 12) || '球友',
+      nickname: normalizeNickname(url.searchParams.get('nickname')),
       color: PALETTE[index],
       index,
     };
@@ -433,7 +438,7 @@ const normalizeBalls = (balls: unknown): Ball[] | null => {
     const qw = Number(ball?.qw ?? 1);
     if (!Number.isInteger(id) || id < 0 || id > 15 || ids.has(id)) return null;
     if (![x, y, vx, vy, wx, wy, wz, qx, qy, qz, qw].every(Number.isFinite)) return null;
-    if (x < -100 || x > 740 || y < -100 || y > 1100 || Math.abs(vx) > 2000 || Math.abs(vy) > 2000) return null;
+    if (x < -100 || x > 740 || y < -100 || y > 1260 || Math.abs(vx) > 2000 || Math.abs(vy) > 2000) return null;
     if (Math.abs(wx) > 1000 || Math.abs(wy) > 1000 || Math.abs(wz) > 1000) return null;
     const quaternionLength = Math.hypot(qx, qy, qz, qw) || 1;
     ids.add(id);
