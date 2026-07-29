@@ -6,7 +6,7 @@
   font-synthesis: none;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; user-select: none; }
 html, body, #app { width: 100%; min-height: 100%; margin: 0; }
 body { min-height: 100dvh; overflow-x: hidden; background: radial-gradient(circle at 50% 12%, #442128 0, #171019 34%, #08070b 78%); }
 body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .22; background: linear-gradient(115deg, transparent 0 42%, rgba(255,255,255,.035) 50%, transparent 58%), repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 1px, transparent 1px 4px); mix-blend-mode: screen; }
@@ -149,6 +149,8 @@ input:focus { border-color: #e7b95a; box-shadow: 0 0 0 3px rgba(231,185,90,.12);
   .game-title span { font-size: 11px; }
   .game-title strong { font-size: 38px; margin-bottom: 9px; }
   .game-title small { display: inline-block; justify-self: center; min-width: 170px; padding: 7px 12px; border-radius: 8px; background: rgba(6,6,10,.58); font-size: 13px; }
+  .game-title { overflow: visible; }
+  .pocket-rack { width: max-content; min-width: 180px; max-width: 360px; max-height: none; flex-wrap: nowrap; justify-self: center; padding-inline: 9px; overflow: visible; border-radius: 999px; }
   .table-wrap { padding: 12px 62px 12px 18px; }
   .table-stage { aspect-ratio: 1000 / 640; overflow: visible; }
   #table { position: absolute; width: 64%; height: 156.25%; left: 18%; top: -28.125%; max-width: none; max-height: none; transform: rotate(-90deg); transform-origin: center; }
