@@ -11,6 +11,7 @@
     "check": "npm run check:web && npm run check:worker",
     "check:web": "tsc --noEmit",
     "check:worker": "tsc -p tsconfig.worker.json --noEmit",
+    "test:coordinates": "node --test scripts/input-coordinate-smoke.mjs",
     "deploy": "npm run check && npm run build && wrangler deploy",
     "smoke:cloudflare": "node scripts/cloudflare-smoke.mjs"
   },

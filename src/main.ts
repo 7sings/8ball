@@ -5,6 +5,7 @@ import { poolAudio } from './game/audio';
 import { PoolPhysics, createRack, type PhysicsEvent } from './game/physics';
 import { drawTable, type AimState, type PocketDropEffect } from './game/render';
 import { createGameState, remainingFor, resolveShot } from './game/rules';
+import { canvasViewToClientPoint, canvasViewToTablePoint, clientToLocalPoint, tablePointToCanvasView } from './game/input-coordinates';
 import type { Ball, CueContact, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
 const PROTOCOL_VERSION = 9;
@@ -17,27 +18,21 @@ if (!app) throw new Error('Missing app root');
 app.innerHTML = `
   <main class="app-shell">
     <section class="game-card" aria-label="中八台球游戏">
-      <header class="scoreboard">
-        <div class="player player-one" data-player="0">
-          <span class="avatar avatar-one" role="img" aria-label="玩家 1 头像"></span>
-          <span class="player-copy"><strong id="player-0-name">玩家 1</strong><small id="player-0-group">未分组</small><span class="target-balls" id="player-0-targets"></span></span>
-          <b id="player-0-left">7</b>
-        </div>
-        <div class="game-title"><span>CHINESE</span><strong>8-BALL</strong><small id="turn-label">准备开始</small><div class="pocket-rack" id="pocket-rack" aria-label="已落袋目标球"></div></div>
-        <div class="player player-two" data-player="1">
-          <b id="player-1-left">7</b>
-          <span class="player-copy"><strong id="player-1-name">玩家 2</strong><small id="player-1-group">未分组</small><span class="target-balls" id="player-1-targets"></span></span>
-          <span class="avatar avatar-two" role="img" aria-label="玩家 2 头像"></span>
-        </div>
-      </header>
+      <aside class="left-rail">
+        <header class="scoreboard">
+          <div class="game-title"><span>CHINESE</span><strong>8-BALL</strong><small id="turn-label">准备开始</small><div class="pocket-rack" id="pocket-rack" aria-label="已落袋目标球"></div></div>
+          <div class="player player-one" data-player="0">
+            <span class="avatar avatar-one" role="img" aria-label="玩家 1 头像"></span>
+            <span class="player-copy"><strong id="player-0-name">玩家 1</strong><small id="player-0-group">未分组</small><span class="target-balls" id="player-0-targets"></span></span>
+            <b id="player-0-left">7</b>
+          </div>
+          <div class="player player-two" data-player="1">
+            <span class="avatar avatar-two" role="img" aria-label="玩家 2 头像"></span>
+            <span class="player-copy"><strong id="player-1-name">玩家 2</strong><small id="player-1-group">未分组</small><span class="target-balls" id="player-1-targets"></span></span>
+            <b id="player-1-left">7</b>
+          </div>
+        </header>
 
-      <div class="table-wrap">
-        <div class="table-stage">
-          <canvas id="table" width="640" height="1160" aria-label="台球桌"></canvas>
-          <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
-          <div class="shot-banner" id="shot-banner" aria-live="polite"><strong id="shot-banner-title">漂亮进球!</strong><small id="shot-banner-copy">NICE SHOT</small></div>
-        </div>
-        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉击球</span><strong id="power-value">0%</strong></div>
         <div class="precision-controls" aria-label="击球精细控制">
           <div class="spin-control">
             <span>母球击点</span>
@@ -45,16 +40,32 @@ app.innerHTML = `
             <small id="spin-label">中心球</small>
             <button class="spin-reset" id="spin-reset">复位</button>
           </div>
-          <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
+          <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>瞄准微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
+        </div>
+
+        <footer class="control-bar">
+          <div class="shot-copy"><strong id="status-title">调整角度与击点</strong><small id="status-message">拖动台面瞄准，右侧设置力度后击球</small></div>
+          <div class="utility-actions">
+            <button class="icon-button asset-button exit-button" id="back-button" aria-label="返回大厅" title="退出"></button>
+            <button class="icon-button asset-button sound-button" id="sound-button" aria-label="关闭声音" title="声音"></button>
+            <button class="icon-button asset-button rules-button" id="rules-button" aria-label="查看规则" title="规则"></button>
+          </div>
+        </footer>
+      </aside>
+
+      <div class="table-wrap">
+        <div class="table-stage" id="table-stage">
+          <canvas id="table" width="1160" height="640" aria-label="横向台球桌"></canvas>
+          <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
+          <div class="shot-banner" id="shot-banner" aria-live="polite"><strong id="shot-banner-title">漂亮进球!</strong><small id="shot-banner-copy">NICE SHOT</small></div>
         </div>
       </div>
 
-      <footer class="control-bar">
-        <button class="icon-button asset-button exit-button" id="back-button" aria-label="返回大厅" title="退出"></button>
-        <div class="shot-copy"><strong id="status-title">调整角度与击点</strong><small id="status-message">拖动台面瞄准，下拉右侧力度条击球</small></div>
-        <button class="icon-button asset-button sound-button" id="sound-button" aria-label="关闭声音" title="声音"></button>
-        <button class="icon-button asset-button rules-button" id="rules-button" aria-label="查看规则" title="规则"></button>
-      </footer>
+      <aside class="right-rail" aria-label="击球控制">
+        <div class="power-caption"><span>力度</span><strong id="power-value">0%</strong></div>
+        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动设置力度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉蓄力</span></div>
+        <button class="shoot-button" id="shoot-button" type="button"><span>击球</span><small>SHOOT</small></button>
+      </aside>
     </section>
   </main>
 
@@ -89,7 +100,7 @@ app.innerHTML = `
   </section>
 
   <section class="overlay hidden" id="rules-modal">
-    <div class="dialog rules-dialog"><button class="close" data-close="rules-modal">关闭</button><p class="eyebrow">QUICK RULES</p><h2>中八规则</h2><ol><li>开球需有球落袋，或至少四颗目标球碰库；否则犯规。</li><li>开球后球局保持开放，首次合法进球确定全色球与花色球。</li><li>先碰错组、白球落袋、未碰球，或碰球后无球落袋且无球碰库，均为犯规。</li><li>犯规后交换球权，对手可在台面任意合法位置摆放白球。</li><li>清完本组球后可击打黑八；无需指定袋口。提前或犯规打进黑八判负。</li></ol><p>操作：拖动台面只调整方向；母球击点控制高低杆与左右塞；按住右侧力度条向下拉，松手完成击球。</p></div>
+    <div class="dialog rules-dialog"><button class="close" data-close="rules-modal">关闭</button><p class="eyebrow">QUICK RULES</p><h2>中八规则</h2><ol><li>开球需有球落袋，或至少四颗目标球碰库；否则犯规。</li><li>开球后球局保持开放，首次合法进球确定全色球与花色球。</li><li>先碰错组、白球落袋、未碰球，或碰球后无球落袋且无球碰库，均为犯规。</li><li>犯规后交换球权，对手可在台面任意合法位置摆放白球。</li><li>清完本组球后可击打黑八；无需指定袋口。提前或犯规打进黑八判负。</li></ol><p>操作：拖动台面调整方向；母球击点控制高低杆与左右塞；下拉右侧力度条锁定力度，再点击“击球”。</p></div>
   </section>
 
   <section class="overlay hidden" id="result-modal">
@@ -106,8 +117,8 @@ const elements = {
   lobby: byId('lobby'), waiting: byId('waiting'), rules: byId('rules-modal'), result: byId('result-modal'),
   statusTitle: byId('status-title'), statusMessage: byId('status-message'), turn: byId('turn-label'),
   ballInHand: byId('ball-in-hand'), powerMeter: byId('power-meter'), power: byId('power-fill'), powerHandle: byId('power-handle'),
-  powerValue: byId('power-value'), spinBall: byId('spin-ball'), spinMarker: byId('spin-marker'), spinLabel: byId('spin-label'), lobbyStatus: byId('lobby-status'),
-  pocketRack: byId('pocket-rack'), shotBanner: byId('shot-banner'), shotBannerTitle: byId('shot-banner-title'), shotBannerCopy: byId('shot-banner-copy'),
+  powerValue: byId('power-value'), shootButton: byId('shoot-button') as HTMLButtonElement, spinBall: byId('spin-ball'), spinMarker: byId('spin-marker'), spinLabel: byId('spin-label'), lobbyStatus: byId('lobby-status'),
+  tableStage: byId('table-stage'), pocketRack: byId('pocket-rack'), shotBanner: byId('shot-banner'), shotBannerTitle: byId('shot-banner-title'), shotBannerCopy: byId('shot-banner-copy'),
 };
 
 let mode: GameMode | null = null;
@@ -118,7 +129,7 @@ let physics = new PoolPhysics(createRack());
 let aim: AimState = { point: null, power: 0, enabled: false };
 let pointerActive = false;
 let powerPointerActive = false;
-let powerPointerStartY = 0;
+let powerPointerStart = 0;
 let spinPointerActive = false;
 let cueContact: CueContact = { x: 0, y: 0 };
 let beforeShot: Ball[] = [];
@@ -141,6 +152,8 @@ const pocketFlightNodes = new Set<HTMLElement>();
 const pocketRackPending = new Set<number>();
 const pocketRackSlots = new Map<number, number>();
 const POCKET_RACK_SLOT_COUNT = 15;
+const portraitOrientation = window.matchMedia('(orientation: portrait)');
+let immersiveAttempted = false;
 
 physics.onSettled(handleSettled);
 physics.onEvent(handlePhysicsEvent);
@@ -149,6 +162,57 @@ function byId(id: string) {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing #${id}`);
   return element;
+}
+
+function usesForcedLandscapeRotation() {
+  return document.body.classList.contains('landscape-game') && portraitOrientation.matches;
+}
+
+function fitCanvasToStage() {
+  const availableWidth = elements.tableStage.clientWidth;
+  const availableHeight = elements.tableStage.clientHeight;
+  if (!availableWidth || !availableHeight) return;
+  const landscapeRatio = TABLE.height / TABLE.width;
+  const width = Math.min(availableWidth, availableHeight * landscapeRatio);
+  const height = width / landscapeRatio;
+  canvas.style.width = `${Math.floor(width)}px`;
+  canvas.style.height = `${Math.floor(height)}px`;
+}
+
+function localPointFromClient(element: HTMLElement, clientX: number, clientY: number) {
+  const rect = element.getBoundingClientRect();
+  return clientToLocalPoint(rect, clientX, clientY, usesForcedLandscapeRotation());
+}
+
+type WebkitFullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+type WebkitFullscreenDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
+type LockableOrientation = ScreenOrientation & { lock?: (orientation: 'landscape') => Promise<void>; unlock?: () => void };
+
+async function enterImmersiveMode() {
+  if (immersiveAttempted) return;
+  immersiveAttempted = true;
+  const fullscreenDocument = document as WebkitFullscreenDocument;
+  const fullscreenElement = document.documentElement as WebkitFullscreenElement;
+  try {
+    if (!document.fullscreenElement && !fullscreenDocument.webkitFullscreenElement) {
+      if (fullscreenElement.requestFullscreen) await fullscreenElement.requestFullscreen();
+      else if (fullscreenElement.webkitRequestFullscreen) await fullscreenElement.webkitRequestFullscreen();
+    }
+  } catch { /* CSS rotation remains the fallback when fullscreen is unavailable. */ }
+  try {
+    const orientation = screen.orientation as LockableOrientation;
+    if (orientation && orientation.lock) await orientation.lock('landscape');
+  } catch { /* Direction lock is optional and unsupported on iOS Safari. */ }
+}
+
+async function leaveImmersiveMode() {
+  immersiveAttempted = false;
+  try { (screen.orientation as LockableOrientation).unlock?.(); } catch { /* noop */ }
+  const fullscreenDocument = document as WebkitFullscreenDocument;
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+    else if (fullscreenDocument.webkitFullscreenElement && fullscreenDocument.webkitExitFullscreen) await fullscreenDocument.webkitExitFullscreen();
+  } catch { /* noop */ }
 }
 
 function normalizeNickname(value: string) {
@@ -224,9 +288,11 @@ function beginGame(nextMode: GameMode) {
   bindPhysics();
   resetShotControls();
   ensureAim();
+  document.body.classList.add('landscape-game');
   elements.lobby.classList.add('hidden');
   elements.waiting.classList.add('hidden');
   elements.result.classList.add('hidden');
+  requestAnimationFrame(fitCanvasToStage);
   updateHud();
 }
 
@@ -290,16 +356,8 @@ function clearPocketFeedback(resetRack = false) {
 
 function canvasPointToClient(point: Vec2) {
   const rect = canvas.getBoundingClientRect();
-  if (window.matchMedia('(min-width: 900px) and (orientation: landscape)').matches) {
-    return {
-      x: rect.left + point.y / TABLE.height * rect.width,
-      y: rect.top + (1 - point.x / TABLE.width) * rect.height,
-    };
-  }
-  return {
-    x: rect.left + point.x / TABLE.width * rect.width,
-    y: rect.top + point.y / TABLE.height * rect.height,
-  };
+  const view = tablePointToCanvasView(point, TABLE.width, TABLE.height);
+  return canvasViewToClientPoint(rect, view.x, view.y, usesForcedLandscapeRotation());
 }
 
 function assignPocketRackSlot(ballId: number) {
@@ -325,7 +383,7 @@ function renderPocketRack(forceEmpty = false) {
   }
   inactiveBallIds.forEach(assignPocketRackSlot);
   const ballIdBySlot = new Map(Array.from(pocketRackSlots, ([ballId, slotIndex]) => [slotIndex, ballId]));
-  const icons = Array.from({ length: POCKET_RACK_SLOT_COUNT }, (_, slotIndex) => {
+  const icons = new Array(POCKET_RACK_SLOT_COUNT).fill(0).map((_, slotIndex) => {
     const icon = document.createElement('span');
     icon.className = 'target-ball pocket-slot';
     icon.dataset.slot = String(slotIndex);
@@ -504,13 +562,10 @@ function clearPendingShot() {
 }
 
 function pointFromEvent(event: PointerEvent): Vec2 {
-  const rect = canvas.getBoundingClientRect();
-  const viewX = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-  const viewY = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-  if (window.matchMedia('(min-width: 900px) and (orientation: landscape)').matches) {
-    return { x: (1 - viewY) * TABLE.width, y: viewX * TABLE.height };
-  }
-  return { x: viewX * TABLE.width, y: viewY * TABLE.height };
+  const point = localPointFromClient(canvas, event.clientX, event.clientY);
+  const viewX = point.width ? point.x / point.width : 0;
+  const viewY = point.height ? point.y / point.height : 0;
+  return canvasViewToTablePoint(viewX, viewY, TABLE.width, TABLE.height);
 }
 
 function setPower(power: number) {
@@ -521,6 +576,7 @@ function setPower(power: number) {
   elements.powerHandle.style.setProperty('--power-percent', `${normalized * 100}%`);
   elements.powerValue.textContent = `${Math.round(normalized * 100)}%`;
   elements.powerMeter.setAttribute('aria-valuenow', String(Math.round(normalized * 100)));
+  elements.shootButton.classList.toggle('ready', normalized >= 0.04);
 }
 
 function setCueContact(contact: CueContact, shouldSync = true) {
@@ -550,7 +606,7 @@ function updateAimFromPoint(point: Vec2) {
     enabled: true,
   };
   elements.statusTitle.textContent = '正在调整角度';
-  elements.statusMessage.textContent = '松手锁定方向，再下拉右侧力度条击球';
+  elements.statusMessage.textContent = '松手锁定方向，再到右侧设置力度';
 }
 
 function nudgeAim(delta: number) {
@@ -621,7 +677,7 @@ const releaseAimPointer = () => {
   if (!pointerActive) return;
   pointerActive = false;
   elements.statusTitle.textContent = '角度已锁定';
-  elements.statusMessage.textContent = '可继续拖动微调，或下拉右侧力度条击球';
+  elements.statusMessage.textContent = '可继续微调，或在右侧设置力度后击球';
   syncAim(true);
 };
 canvas.addEventListener('pointerup', releaseAimPointer);
@@ -631,20 +687,20 @@ elements.powerMeter.addEventListener('pointerdown', (event) => {
   if (!canShoot()) return;
   ensureAim();
   powerPointerActive = true;
-  powerPointerStartY = event.clientY;
+  powerPointerStart = localPointFromClient(elements.powerMeter, event.clientX, event.clientY).y;
   aim = { ...aim, power: 0 };
   setPower(0);
   elements.powerMeter.setPointerCapture(event.pointerId);
   elements.powerMeter.classList.add('pulling');
   elements.statusTitle.textContent = '正在蓄力';
-  elements.statusMessage.textContent = '继续向下拉增加力度，松手即击球';
+  elements.statusMessage.textContent = '继续向下拉增加力度，松手锁定力度';
   event.preventDefault();
 });
 
 elements.powerMeter.addEventListener('pointermove', (event) => {
   if (!powerPointerActive) return;
-  const rect = elements.powerMeter.getBoundingClientRect();
-  const power = Math.min(1, Math.max(0, (event.clientY - powerPointerStartY) / Math.max(80, rect.height * 0.72)));
+  const point = localPointFromClient(elements.powerMeter, event.clientX, event.clientY);
+  const power = Math.min(1, Math.max(0, (point.y - powerPointerStart) / Math.max(80, point.height * 0.72)));
   aim = { ...aim, power };
   setPower(power);
   elements.statusTitle.textContent = `击球力度 ${Math.round(power * 100)}%`;
@@ -655,9 +711,9 @@ const releasePowerPointer = () => {
   if (!powerPointerActive) return;
   powerPointerActive = false;
   elements.powerMeter.classList.remove('pulling');
-  const power = aim.power;
+  elements.statusTitle.textContent = aim.power >= 0.04 ? `力度已锁定 ${Math.round(aim.power * 100)}%` : '力度太小';
+  elements.statusMessage.textContent = aim.power >= 0.04 ? '点击右下方击球按钮完成击球' : '请重新下拉力度条设置击球力度';
   syncAim(true);
-  commitShot(power);
 };
 elements.powerMeter.addEventListener('pointerup', releasePowerPointer);
 elements.powerMeter.addEventListener('pointercancel', () => {
@@ -686,12 +742,23 @@ elements.powerMeter.addEventListener('keydown', (event) => {
   }
 });
 
+elements.shootButton.addEventListener('click', () => {
+  if (!canShoot()) return;
+  ensureAim();
+  if (aim.power < 0.04) {
+    elements.statusTitle.textContent = '请先设置力度';
+    elements.statusMessage.textContent = '按住右侧力度条向下拉动';
+    return;
+  }
+  commitShot(aim.power);
+});
+
 const updateSpinFromPointer = (event: PointerEvent) => {
-  const rect = elements.spinBall.getBoundingClientRect();
-  const radius = Math.min(rect.width, rect.height) * 0.32;
+  const point = localPointFromClient(elements.spinBall, event.clientX, event.clientY);
+  const radius = Math.min(point.width, point.height) * 0.32;
   setCueContact({
-    x: (event.clientX - (rect.left + rect.width / 2)) / radius * PHYSICS.maxCueOffset,
-    y: ((rect.top + rect.height / 2) - event.clientY) / radius * PHYSICS.maxCueOffset,
+    x: (point.x - point.width / 2) / radius * PHYSICS.maxCueOffset,
+    y: (point.height / 2 - point.y) / radius * PHYSICS.maxCueOffset,
   });
 };
 
@@ -716,6 +783,7 @@ function updateHud() {
   if (readyToControl) ensureAim();
   elements.powerMeter.classList.toggle('locked', !readyToControl);
   elements.powerMeter.setAttribute('aria-disabled', String(!readyToControl));
+  elements.shootButton.disabled = !readyToControl;
   elements.spinBall.classList.toggle('locked', !readyToControl);
   byId('aim-left').toggleAttribute('disabled', !readyToControl);
   byId('aim-right').toggleAttribute('disabled', !readyToControl);
@@ -963,6 +1031,8 @@ function closeSocket() {
 
 function returnToLobby() {
   closeSocket(); mode = null; connectionLost = false; resetShotControls(); clearPocketFeedback(true);
+  document.body.classList.remove('landscape-game');
+  void leaveImmersiveMode();
   elements.waiting.classList.add('hidden'); elements.rules.classList.add('hidden'); elements.result.classList.add('hidden'); elements.lobby.classList.remove('hidden');
 }
 
@@ -974,9 +1044,12 @@ nicknameInput.addEventListener('compositionend', () => { nicknameComposing = fal
 nicknameInput.addEventListener('input', () => { if (!nicknameComposing) nicknameInput.value = normalizeNickname(nicknameInput.value); });
 nicknameInput.addEventListener('blur', () => { if (!normalizeNickname(nicknameInput.value)) nicknameInput.value = randomNickname(); });
 byId('random-nickname').addEventListener('click', () => { nicknameInput.value = randomNickname(); nicknameInput.focus(); nicknameInput.select(); });
-document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => button.addEventListener('click', () => beginGame(button.dataset.mode as GameMode)));
-byId('create-room').addEventListener('click', () => { void connect('create'); });
-byId('join-room').addEventListener('click', () => { void connect('join'); });
+document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => button.addEventListener('click', () => {
+  void enterImmersiveMode();
+  beginGame(button.dataset.mode as GameMode);
+}));
+byId('create-room').addEventListener('click', () => { void enterImmersiveMode(); void connect('create'); });
+byId('join-room').addEventListener('click', () => { void enterImmersiveMode(); void connect('join'); });
 byId('rules-button').addEventListener('click', () => elements.rules.classList.remove('hidden'));
 const soundButton = byId('sound-button');
 const updateSoundButton = (enabled: boolean) => {
@@ -1000,12 +1073,21 @@ document.addEventListener('contextmenu', (event) => {
 });
 document.addEventListener('dragstart', (event) => event.preventDefault());
 
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitCanvasToStage).observe(elements.tableStage);
+window.addEventListener('resize', fitCanvasToStage);
+portraitOrientation.addEventListener?.('change', fitCanvasToStage);
+
 function frame(now: number) {
   physics.update((now - lastFrame) / 1000);
   lastFrame = now;
   updatePocketFeedback(now);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.setTransform(0, -1, 1, 0, 0, TABLE.width);
   drawTable(context, physics.balls, aim, pocketDrops, now);
+  context.setTransform(1, 0, 0, 1, 0, 0);
   requestAnimationFrame(frame);
 }
+fitCanvasToStage();
 updateHud();
 requestAnimationFrame(frame);
