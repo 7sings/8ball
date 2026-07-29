@@ -9,12 +9,25 @@ export interface AimState {
   enabled: boolean;
 }
 
+export interface PocketDropEffect {
+  ball: Ball;
+  pocket: Vec2;
+  startedAt: number;
+  duration: number;
+}
+
 const roundedRect = (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) => {
   ctx.beginPath();
   ctx.roundRect(x, y, width, height, radius);
 };
 
-export const drawTable = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: AimState) => {
+export const drawTable = (
+  ctx: CanvasRenderingContext2D,
+  balls: Ball[],
+  aim: AimState,
+  pocketDrops: PocketDropEffect[] = [],
+  now = performance.now(),
+) => {
   ctx.clearRect(0, 0, TABLE.width, TABLE.height);
   const wood = ctx.createLinearGradient(0, 0, TABLE.width, TABLE.height);
   wood.addColorStop(0, '#4a1d10'); wood.addColorStop(0.5, '#a65223'); wood.addColorStop(1, '#35120d');
@@ -69,6 +82,8 @@ export const drawTable = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: Aim
 
   if (aim.enabled && aim.point) drawAim(ctx, balls, aim);
   balls.filter((ball) => ball.active).sort((a, b) => a.id === 0 ? 1 : b.id === 0 ? -1 : 0).forEach((ball) => drawBall(ctx, ball));
+  drawPocketDrops(ctx, pocketDrops, now);
+  drawPocketForeground(ctx, pocketDrops, now);
 };
 
 const drawRailSights = (ctx: CanvasRenderingContext2D) => {
@@ -188,11 +203,19 @@ const predictAim = (cue: Ball, balls: Ball[], direction: Vec2) => {
   };
 };
 
-const drawBall = (ctx: CanvasRenderingContext2D, ball: Ball) => {
-  const r = TABLE.ballRadius;
+const drawBall = (
+  ctx: CanvasRenderingContext2D,
+  ball: Ball,
+  options: { scale?: number; alpha?: number; tint?: number } = {},
+) => {
+  const scale = options.scale ?? 1;
+  const alpha = options.alpha ?? 1;
+  const tint = options.tint ?? 0;
+  const r = TABLE.ballRadius * scale;
   const frame = BALL_SPRITE_FRAMES[ball.id];
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,.48)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 4;
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = 'rgba(0,0,0,.48)'; ctx.shadowBlur = 8 * scale; ctx.shadowOffsetY = 4 * scale;
   ctx.beginPath(); ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2);
   ctx.fillStyle = BALL_COLORS[ball.id]; ctx.fill();
   ctx.shadowColor = 'transparent';
@@ -205,7 +228,107 @@ const drawBall = (ctx: CanvasRenderingContext2D, ball: Ball) => {
     ctx.drawImage(ballAtlas, frame.x, frame.y, frame.size, frame.size, ball.x - r, ball.y - r, r * 2, r * 2);
     ctx.restore();
   }
+  if (tint > 0) {
+    ctx.beginPath(); ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.82, tint)})`;
+    ctx.fill();
+  }
   ctx.beginPath(); ctx.arc(ball.x, ball.y, r, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = .8; ctx.stroke();
+  ctx.restore();
+};
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+const drawPocketDrops = (ctx: CanvasRenderingContext2D, effects: PocketDropEffect[], now: number) => {
+  for (const effect of effects) {
+    const progress = clamp01((now - effect.startedAt) / effect.duration);
+    const eased = progress * progress;
+    const ball = {
+      ...effect.ball,
+      x: effect.ball.x + (effect.pocket.x - effect.ball.x) * eased,
+      y: effect.ball.y + (effect.pocket.y - effect.ball.y) * eased,
+    };
+    drawPocketParticles(ctx, effect, progress);
+    drawBall(ctx, ball, {
+      scale: 1 - eased * 0.8,
+      alpha: 1 - Math.pow(progress, 1.7),
+      tint: eased * 0.72,
+    });
+  }
+};
+
+const drawPocketParticles = (ctx: CanvasRenderingContext2D, effect: PocketDropEffect, progress: number) => {
+  if (progress >= 0.82) return;
+  const burst = Math.sin(clamp01(progress / 0.62) * Math.PI);
+  ctx.save();
+  for (let index = 0; index < 7; index += 1) {
+    const angle = effect.ball.id * 0.91 + index * 2.399;
+    const distance = (8 + index * 2.7) * progress;
+    const x = effect.pocket.x + Math.cos(angle) * distance;
+    const y = effect.pocket.y + Math.sin(angle) * distance;
+    const radius = 0.9 + (index % 3) * 0.45;
+    ctx.globalAlpha = burst * (0.7 - index * 0.055);
+    ctx.fillStyle = index % 2 ? '#f6d58d' : '#fff4c7';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+};
+
+const drawPocketForeground = (ctx: CanvasRenderingContext2D, effects: PocketDropEffect[], now: number) => {
+  for (const pocket of POCKETS) {
+    const shade = ctx.createRadialGradient(pocket.x, pocket.y, 1, pocket.x, pocket.y, TABLE.pocketRadius + 7);
+    shade.addColorStop(0, 'rgba(0,0,0,.62)');
+    shade.addColorStop(0.58, 'rgba(0,0,0,.2)');
+    shade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.beginPath();
+    ctx.arc(pocket.x, pocket.y, TABLE.pocketRadius + 7, 0, Math.PI * 2);
+    ctx.fillStyle = shade;
+    ctx.fill();
+    drawPocketLip(ctx, pocket);
+  }
+
+  for (const effect of effects) {
+    const progress = clamp01((now - effect.startedAt) / effect.duration);
+    if (progress > 0.48) continue;
+    const pulse = Math.sin(progress / 0.48 * Math.PI * 2) * (1 - progress / 0.48);
+    ctx.save();
+    ctx.globalAlpha = 0.5 * (1 - progress / 0.48);
+    ctx.strokeStyle = '#e3a65b';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(effect.pocket.x, effect.pocket.y, TABLE.pocketRadius + 4 + pulse * 2.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+};
+
+const drawPocketLip = (ctx: CanvasRenderingContext2D, pocket: Vec2) => {
+  const isTop = pocket.y === TABLE.top;
+  const isBottom = pocket.y === TABLE.bottom;
+  const isLeft = pocket.x <= TABLE.left;
+  const isRight = pocket.x >= TABLE.right;
+  const arcs: Array<[number, number]> = [];
+  if (isTop) arcs.push([Math.PI, Math.PI * 2]);
+  if (isBottom) arcs.push([0, Math.PI]);
+  if (isLeft) arcs.push([Math.PI / 2, Math.PI * 1.5]);
+  if (isRight) arcs.push([-Math.PI / 2, Math.PI / 2]);
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const [start, end] of arcs) {
+    ctx.beginPath();
+    ctx.arc(pocket.x, pocket.y, TABLE.pocketRadius + 2, start, end);
+    ctx.strokeStyle = 'rgba(35,12,10,.92)';
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(pocket.x, pocket.y, TABLE.pocketRadius + 4, start, end);
+    ctx.strokeStyle = 'rgba(205,126,70,.58)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
   ctx.restore();
 };

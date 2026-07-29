@@ -4,7 +4,7 @@ import type { Ball, CueContact, ShotRecord, Vec2 } from './types';
 export type PhysicsEvent =
   | { type: 'ball-collision'; intensity: number }
   | { type: 'rail-collision'; intensity: number }
-  | { type: 'pocket'; intensity: number; ballId: number };
+  | { type: 'pocket'; intensity: number; ballId: number; ball: Ball; pocket: Vec2 };
 
 const cloneBalls = (balls: Ball[]) => balls.map((ball) => ({ ...ball }));
 
@@ -63,6 +63,7 @@ export class PoolPhysics {
   private accumulator = 0;
   private stillFrames = 0;
   private shot: ShotRecord | null = null;
+  private readonly pocketDrops = new Map<number, number>();
   private settledCallback: ((shot: ShotRecord) => void) | null = null;
   private eventCallback: ((event: PhysicsEvent) => void) | null = null;
 
@@ -85,6 +86,7 @@ export class PoolPhysics {
     this.accumulator = 0;
     this.stillFrames = 0;
     this.shot = null;
+    this.pocketDrops.clear();
   }
 
   onSettled(callback: (shot: ShotRecord) => void) {
@@ -96,7 +98,7 @@ export class PoolPhysics {
   }
 
   isMoving() {
-    return this.balls.some((ball) => ball.active && (
+    return this.pocketDrops.size > 0 || this.balls.some((ball) => ball.active && (
       Math.hypot(ball.vx, ball.vy) >= PHYSICS.stopSpeed
       || Math.hypot(ball.wx, ball.wy) * TABLE.ballRadius >= PHYSICS.stopSpeed
       || Math.abs(ball.wz) >= PHYSICS.angularStopSpeed
@@ -147,6 +149,7 @@ export class PoolPhysics {
     const cue = this.balls.find((ball) => ball.id === 0);
     if (!cue || !this.canPlaceCue(point)) return false;
     Object.assign(cue, { x: point.x, y: point.y, vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true });
+    this.pocketDrops.delete(cue.id);
     return true;
   }
 
@@ -162,9 +165,11 @@ export class PoolPhysics {
     const candidates = new Array(20).fill(0).map((_, i) => ({ x: TABLE.centerX, y: 690 + i * 25 }));
     const point = candidates.find((candidate) => !this.balls.some((other) => other.active && other.id !== id && Math.hypot(other.x - candidate.x, other.y - candidate.y) < TABLE.ballRadius * 2.05));
     Object.assign(ball, { ...(point || { x: TABLE.centerX, y: 690 }), vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true });
+    this.pocketDrops.delete(id);
   }
 
   private step(dt: number) {
+    this.advancePocketDrops(dt);
     const active = this.balls.filter((ball) => ball.active);
     const maxSpeed = active.reduce((speed, ball) => Math.max(speed, Math.hypot(ball.vx, ball.vy)), 0);
     const subSteps = Math.min(PHYSICS.maxSubSteps, Math.max(1, Math.ceil(maxSpeed * dt / PHYSICS.maxTravelPerSubStep)));
@@ -239,11 +244,19 @@ export class PoolPhysics {
     const pocket = POCKETS.find((item) => Math.hypot(ball.x - item.x, ball.y - item.y) < PHYSICS.pocketCaptureRadius);
     if (pocket) {
       const pocketSpeed = Math.hypot(ball.vx, ball.vy);
+      const capturedBall = { ...ball };
       ball.active = false;
       ball.vx = ball.vy = 0;
       ball.wx = ball.wy = ball.wz = 0;
+      this.pocketDrops.set(ball.id, PHYSICS.pocketDropDuration);
       if (this.shot && !this.shot.pocketed.includes(ball.id)) this.shot.pocketed.push(ball.id);
-      this.eventCallback?.({ type: 'pocket', intensity: this.normalizeImpact(pocketSpeed, 720, 0.3), ballId: ball.id });
+      this.eventCallback?.({
+        type: 'pocket',
+        intensity: this.normalizeImpact(pocketSpeed, 720, 0.3),
+        ballId: ball.id,
+        ball: capturedBall,
+        pocket: { x: pocket.x, y: pocket.y },
+      });
       return;
     }
 
@@ -299,6 +312,17 @@ export class PoolPhysics {
     const acceleration = (280 + PHYSICS.pocketAttractionStrength * closeness * closeness) * speedFactor;
     ball.vx += (nearest.x - ball.x) / distance * acceleration * dt;
     ball.vy += (nearest.y - ball.y) / distance * acceleration * dt;
+    const damping = Math.pow(PHYSICS.pocketFunnelDragPerSecond, closeness * closeness * dt);
+    ball.vx *= damping;
+    ball.vy *= damping;
+  }
+
+  private advancePocketDrops(dt: number) {
+    for (const [ballId, remaining] of this.pocketDrops) {
+      const next = remaining - dt;
+      if (next <= 0) this.pocketDrops.delete(ballId);
+      else this.pocketDrops.set(ballId, next);
+    }
   }
 
   private handleBallCollision(a: Ball, b: Ball) {

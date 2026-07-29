@@ -3,7 +3,7 @@ import { ballSpriteStyle } from './game/ball-assets';
 import { PHYSICS, TABLE } from './game/constants';
 import { poolAudio } from './game/audio';
 import { PoolPhysics, createRack, type PhysicsEvent } from './game/physics';
-import { drawTable, type AimState } from './game/render';
+import { drawTable, type AimState, type PocketDropEffect } from './game/render';
 import { createGameState, remainingFor, resolveShot } from './game/rules';
 import type { Ball, CueContact, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
@@ -21,7 +21,7 @@ app.innerHTML = `
           <span class="player-copy"><strong id="player-0-name">玩家 1</strong><small id="player-0-group">未分组</small><span class="target-balls" id="player-0-targets"></span></span>
           <b id="player-0-left">7</b>
         </div>
-        <div class="game-title"><span>CHINESE</span><strong>8-BALL</strong><small id="turn-label">准备开始</small></div>
+        <div class="game-title"><span>CHINESE</span><strong>8-BALL</strong><small id="turn-label">准备开始</small><div class="pocket-rack" id="pocket-rack" aria-label="已落袋目标球"></div></div>
         <div class="player player-two" data-player="1">
           <b id="player-1-left">7</b>
           <span class="player-copy"><strong id="player-1-name">玩家 2</strong><small id="player-1-group">未分组</small><span class="target-balls" id="player-1-targets"></span></span>
@@ -33,6 +33,7 @@ app.innerHTML = `
         <div class="table-stage">
           <canvas id="table" width="640" height="1000" aria-label="台球桌"></canvas>
           <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
+          <div class="shot-banner" id="shot-banner" aria-live="polite"><strong id="shot-banner-title">漂亮进球!</strong><small id="shot-banner-copy">NICE SHOT</small></div>
         </div>
         <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉击球</span><strong id="power-value">0%</strong></div>
         <div class="precision-controls" aria-label="击球精细控制">
@@ -101,6 +102,7 @@ const elements = {
   statusTitle: byId('status-title'), statusMessage: byId('status-message'), turn: byId('turn-label'),
   ballInHand: byId('ball-in-hand'), powerMeter: byId('power-meter'), power: byId('power-fill'), powerHandle: byId('power-handle'),
   powerValue: byId('power-value'), spinBall: byId('spin-ball'), spinMarker: byId('spin-marker'), spinLabel: byId('spin-label'), lobbyStatus: byId('lobby-status'),
+  pocketRack: byId('pocket-rack'), shotBanner: byId('shot-banner'), shotBannerTitle: byId('shot-banner-title'), shotBannerCopy: byId('shot-banner-copy'),
 };
 
 let mode: GameMode | null = null;
@@ -128,6 +130,10 @@ let lastFrame = performance.now();
 let lastAimSync = 0;
 let connectionLost = false;
 let shotSequence = 0;
+let pocketedObjectCount = 0;
+let pocketDrops: Array<PocketDropEffect & { collected: boolean }> = [];
+const pocketFlightNodes = new Set<HTMLElement>();
+const pocketRackPending = new Set<number>();
 
 physics.onSettled(handleSettled);
 physics.onEvent(handlePhysicsEvent);
@@ -178,6 +184,7 @@ function resetShotControls(resetContact = true) {
 
 function beginGame(nextMode: GameMode) {
   clearPendingShot();
+  clearPocketFeedback(true);
   mode = nextMode;
   game = createGameState(nextMode);
   players = defaultPlayers();
@@ -202,12 +209,130 @@ function bindPhysics() {
 function handlePhysicsEvent(event: PhysicsEvent) {
   if (event.type === 'ball-collision') poolAudio.play('balls', event.intensity);
   if (event.type === 'rail-collision') poolAudio.play('rail', event.intensity * 0.8);
-  if (event.type === 'pocket') poolAudio.play('pocket', event.intensity);
+  if (event.type === 'pocket') {
+    poolAudio.play('pocket', event.intensity);
+    pocketDrops.push({
+      ball: { ...event.ball },
+      pocket: { ...event.pocket },
+      startedAt: performance.now(),
+      duration: PHYSICS.pocketDropDuration * 1000,
+      collected: false,
+    });
+    if (event.ballId !== 0) pocketRackPending.add(event.ballId);
+    showPocketBanner(event.ballId);
+    navigator.vibrate?.(event.ballId === 0 ? 16 : 9);
+  }
+}
+
+function showPocketBanner(ballId: number) {
+  elements.shotBanner.classList.remove('show', 'foul');
+  if (ballId === 0) {
+    elements.shotBannerTitle.textContent = '白球落袋';
+    elements.shotBannerCopy.textContent = 'FOUL';
+    elements.shotBanner.classList.add('foul');
+  } else if (ballId === 8) {
+    pocketedObjectCount += 1;
+    elements.shotBannerTitle.textContent = '黑八落袋';
+    elements.shotBannerCopy.textContent = 'BLACK 8';
+  } else {
+    pocketedObjectCount += 1;
+    elements.shotBannerTitle.textContent = pocketedObjectCount > 1 ? `连进 ×${pocketedObjectCount}!` : '漂亮进球!';
+    elements.shotBannerCopy.textContent = pocketedObjectCount > 1 ? 'COMBO' : 'NICE SHOT';
+  }
+  void elements.shotBanner.offsetWidth;
+  elements.shotBanner.classList.add('show');
+}
+
+function clearPocketFeedback(resetRack = false) {
+  pocketDrops = [];
+  pocketedObjectCount = 0;
+  pocketRackPending.clear();
+  elements.shotBanner.classList.remove('show', 'foul');
+  pocketFlightNodes.forEach((node) => node.remove());
+  pocketFlightNodes.clear();
+  if (resetRack) {
+    elements.pocketRack.replaceChildren();
+    elements.pocketRack.setAttribute('aria-label', '已落袋目标球');
+  } else renderPocketRack();
+}
+
+function canvasPointToClient(point: Vec2) {
+  const rect = canvas.getBoundingClientRect();
+  if (window.matchMedia('(min-width: 900px) and (orientation: landscape)').matches) {
+    return {
+      x: rect.left + point.y / TABLE.height * rect.width,
+      y: rect.top + (1 - point.x / TABLE.width) * rect.height,
+    };
+  }
+  return {
+    x: rect.left + point.x / TABLE.width * rect.width,
+    y: rect.top + point.y / TABLE.height * rect.height,
+  };
+}
+
+function renderPocketRack() {
+  const pocketedIds = physics.balls
+    .filter((ball) => ball.id !== 0 && !ball.active && !pocketRackPending.has(ball.id))
+    .map((ball) => ball.id)
+    .sort((a, b) => a - b);
+  const icons = pocketedIds.map((ballId) => {
+    const icon = document.createElement('span');
+    icon.className = 'target-ball';
+    icon.setAttribute('style', ballSpriteStyle(ballId));
+    icon.title = `${ballId} 号球已落袋`;
+    return icon;
+  });
+  elements.pocketRack.replaceChildren(...icons);
+  elements.pocketRack.setAttribute('aria-label', pocketedIds.length ? `已落袋 ${pocketedIds.length} 颗目标球` : '暂无目标球落袋');
+}
+
+function launchBallToRack(effect: PocketDropEffect) {
+  if (effect.ball.id === 0) return;
+  const targetRect = elements.pocketRack.getBoundingClientRect();
+  if (!targetRect.width || !targetRect.height || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    pocketRackPending.delete(effect.ball.id);
+    renderPocketRack();
+    return;
+  }
+  const start = canvasPointToClient(effect.pocket);
+  const end = { x: targetRect.left + targetRect.width / 2, y: targetRect.top + targetRect.height / 2 };
+  const node = document.createElement('span');
+  node.className = 'target-ball pocket-flight';
+  node.setAttribute('style', `${ballSpriteStyle(effect.ball.id)};left:${start.x}px;top:${start.y}px`);
+  document.body.append(node);
+  pocketFlightNodes.add(node);
+  const animation = node.animate([
+    { left: `${start.x}px`, top: `${start.y}px`, opacity: 0.15, transform: 'translate(-50%, -50%) scale(.55)' },
+    { offset: 0.18, opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
+    { left: `${end.x}px`, top: `${end.y}px`, opacity: 0.9, transform: 'translate(-50%, -50%) scale(.48)' },
+  ], { duration: 560, easing: 'cubic-bezier(.2,.78,.24,1)', fill: 'forwards' });
+  animation.finished.then(() => {
+    pocketRackPending.delete(effect.ball.id);
+    renderPocketRack();
+    node.remove();
+    pocketFlightNodes.delete(node);
+  }).catch(() => {
+    pocketRackPending.delete(effect.ball.id);
+    renderPocketRack();
+    node.remove();
+    pocketFlightNodes.delete(node);
+  });
+}
+
+function updatePocketFeedback(now: number) {
+  for (const effect of pocketDrops) {
+    if (!effect.collected && now - effect.startedAt >= effect.duration) {
+      effect.collected = true;
+      launchBallToRack(effect);
+    }
+  }
+  pocketDrops = pocketDrops.filter((effect) => now - effect.startedAt < effect.duration);
 }
 
 function resetGame() {
   if (!mode) return;
   clearPendingShot();
+  clearPocketFeedback(true);
   game = createGameState(mode);
   physics.setBalls(createRack());
   bindPhysics();
@@ -240,6 +365,7 @@ function applySnapshot(snapshot: Snapshot) {
   clearPendingShot();
   authoritativeShot = true;
   resetShotControls();
+  pocketDrops = [];
   game = { ...snapshot.game, groups: [...snapshot.game.groups] };
   physics.setBalls(snapshot.balls);
   bindPhysics();
@@ -303,6 +429,7 @@ function startShot(velocity: Vec2, contact: CueContact, fromNetwork = false, sho
     if (mode === 'online') flashStatus('本地球桌状态异常，等待最终状态同步');
     return;
   }
+  clearPocketFeedback();
   poolAudio.play('strike', Math.hypot(velocity.x, velocity.y) / PHYSICS.maxShotSpeed);
   resetShotControls();
   updateHud();
@@ -542,6 +669,7 @@ function updateHud() {
     node?.style.setProperty('--player-color', player.color);
     node?.classList.toggle('active', game.winner === null && game.turnIndex === index);
   });
+  renderPocketRack();
   const current = players[game.turnIndex] || players[0];
   elements.turn.textContent = mode === 'practice' ? '练习模式' : `轮到 ${current.nickname}`;
   elements.ballInHand.classList.toggle('visible', game.ballInHand);
@@ -718,6 +846,7 @@ function handleNetworkMessage(message: Record<string, unknown>) {
   if (message.type === 'sync-error') { flashStatus(String(message.message || '球局状态同步失败')); return; }
   if (message.type === 'reset') {
     clearPendingShot();
+    clearPocketFeedback(true);
     game = createGameState('online'); physics.setBalls(createRack()); bindPhysics(); resetShotControls(); elements.result.classList.add('hidden'); updateHud();
   }
 }
@@ -771,7 +900,7 @@ function closeSocket() {
 }
 
 function returnToLobby() {
-  closeSocket(); mode = null; connectionLost = false; resetShotControls();
+  closeSocket(); mode = null; connectionLost = false; resetShotControls(); clearPocketFeedback(true);
   elements.waiting.classList.add('hidden'); elements.rules.classList.add('hidden'); elements.result.classList.add('hidden'); elements.lobby.classList.remove('hidden');
 }
 
@@ -793,7 +922,8 @@ document.querySelectorAll<HTMLElement>('[data-close]').forEach((button) => butto
 function frame(now: number) {
   physics.update((now - lastFrame) / 1000);
   lastFrame = now;
-  drawTable(context, physics.balls, aim);
+  updatePocketFeedback(now);
+  drawTable(context, physics.balls, aim, pocketDrops, now);
   requestAnimationFrame(frame);
 }
 updateHud();

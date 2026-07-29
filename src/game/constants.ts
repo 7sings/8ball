@@ -43,6 +43,8 @@ export const PHYSICS = {
   pocketCaptureRadius: 29,
   pocketAttractionRadius: 57,
   pocketAttractionStrength: 2450,
+  pocketFunnelDragPerSecond: 0.34,
+  pocketDropDuration: 0.35,
 } as const;
 
 export const BALL_COLORS: Record<number, string> = {

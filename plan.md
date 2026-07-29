@@ -33,3 +33,93 @@
 按照这个代码库优化一下物理引擎：https://github.com/tailuge/billiards
 
 在此基础上：在瞄准和蓄力阶段断加个母球位置选择（放大母球，可以选择具体的位置从而实现高低杆左右塞），
+
+
+20260729补充
+1. 物理层：袋口吸附与下沉（Tumbling & Drop Effect）
+生硬的核心原因是物理引擎在球进入袋口后依然在按“平面碰撞”计算，或者直接移除了刚体。
+
+视觉“吸附”与减速（Tunneling / Funnel Effect）：
+
+当球的中心距离袋口中心小于一定阈值（比如口袋半径的 70%）时，给球施加一个向口袋中心的向心拉力/减速摩擦力。这能模拟球顺着袋口边缘“旋进袋里”的自然效果。
+
+Z 轴下沉与缩放（Fake 3D Depth）：
+
+如果是 2D Canvas / Phaser 游戏：不能直接 destroy()。在球判定进球后，开启一个 0.3 秒的 Tween 动画：
+
+位置：向袋口中心移动（x, y -> pocket.x, pocket.y）。
+
+缩放（Scale）：从 1.0 缩小到 0.3 或 0（模拟向洞深处落入）。
+
+透明度（Alpha）：从 1.0 渐变为 0。
+
+如果是 3D 游戏（Three.js / Cannon.js / Unity）：
+
+袋口下方不要放平面碰撞体，放一个垂直向下的管道/漏斗形状碰撞体（Collider），并开启重力，让球自然重力落入桌台下方。
+
+2. 视觉遮挡层：台桌袋口的层级管理（Z-Index / Mask）
+如果球在“缩小/变暗”的过程中覆盖在桌边木框上面，会让人立刻出戏。
+
+2D 图层遮挡（Masking）：
+
+准备一张台桌边框遮挡贴图（Table Overlay/Rim Mask），包含了球桌边缘和袋口的上半部分。
+
+渲染层级排序：球桌背景 < 滚动台球 < 袋口内部阴影 < 台桌边框遮挡层。
+
+当球进入袋口并下沉时，它会滑入“台桌边框遮挡层”的下方，被袋口木框自然遮挡住。
+
+袋口阴影渐变（Shadow / Tint）：
+
+在进球 Tween 动画中，逐渐降低球的亮度/颜色叠加黑色（Tint: 0x000000），模拟洞口内部变暗的光影效果。
+
+3. 游戏机制层：进球后的连贯反馈
+进球不仅是“球消失”，还需要通过微交互增强成就感：
+
+袋口微震动 / 击球特效（Juice / Polish）：
+
+进球瞬间，袋口播放一个轻微的缩放震动动画，或者生成几粒微小的星光/木屑粒子特效（Particle System）。
+
+桌面 UI 反馈（Banner / Text Overlay）：
+
+屏幕上方滑出动感文字，如 "Nice Shot!"、"Bank Shot!" 或 "Combo!"。
+
+配合简单放大的音符/文字弹跳效果。
+
+计分托盘动画（Ball Return Rack）：
+
+进球后，不要让球直接消失。在界面顶部或侧边画一个球架/球槽（Rack UI）。
+
+动画：袋口下沉结束 -> 一个缩小版的球图标从袋口飞入/滑入顶部的球槽中，表示该球已被收入口袋。
+
+4. 代码实现参考（2D Canvas / JavaScript 伪代码）
+下面是一个用 JavaScript / Tween 处理 2D 进球落洞的经典逻辑：
+
+JavaScript
+// 当物理引擎检测到 ball 进入 pocket 判定区
+function onBallPotted(ball, pocket) {
+    // 1. 禁用该球的物理碰撞（防止继续与其他球发生反应）
+    ball.body.enable = false; 
+    ball.isPotted = true;
+
+    // 2. 播放进球音效
+    playSound('ball_in_pocket');
+
+    // 3. 执行落洞动画 (以 GSAP 或普通 Tween 为例)
+    gsap.to(ball, {
+        x: pocket.x,             // 移向袋口中心
+        y: pocket.y,
+        scaleX: 0.2,             // 模拟向深处掉落缩小
+        scaleY: 0.2,
+        alpha: 0,                // 逐渐隐去
+        duration: 0.35,          // 0.35 秒落洞
+        ease: "power2.in",       // 加速下落手感
+        onComplete: () => {
+            // 4. 动画结束：移除该球对象，更新游戏逻辑状态
+            removeBallFromTable(ball);
+            updateGameState(ball);
+            
+            // 5. 触发顶部 UI 球槽更新动画
+            animateBallToRack(ball.type, ball.number);
+        }
+    });
+}
