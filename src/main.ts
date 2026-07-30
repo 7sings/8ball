@@ -114,7 +114,7 @@ app.innerHTML = `
   </section>
 
   <section class="overlay waiting hidden" id="waiting">
-    <div class="dialog compact"><span class="loader"></span><h2>等待对手加入</h2><p>房间码</p><button class="room-code" id="room-code-display" title="点击复制"></button><small>房间运行在 Cloudflare 边缘网络，分享房间码即可加入</small><button class="secondary" id="cancel-wait">取消</button></div>
+    <div class="dialog compact"><span class="loader"></span><h2>等待对手加入</h2><p>房间码</p><button class="room-code" id="room-code-display" title="点击复制房间号"></button><small>分享链接后，对手打开即可自动带入房间号</small><div class="room-share-actions"><button class="primary-button" id="share-room">分享房间</button><button class="secondary" id="copy-room-link">复制链接</button></div><p class="room-share-status" id="room-share-status" aria-live="polite"></p><button class="secondary" id="cancel-wait">取消</button></div>
   </section>
 
   <section class="overlay hidden" id="rules-modal">
@@ -138,7 +138,7 @@ const elements = {
   powerValue: byId('power-value'),
   spinEntry: byId('spin-entry') as HTMLButtonElement, spinModal: byId('spin-modal'), spinPicker: byId('spin-picker'),
   spinPreviewMarker: byId('spin-preview-marker'), spinPickerMarker: byId('spin-picker-marker'), spinLabel: byId('spin-label'), spinModalLabel: byId('spin-modal-label'), lobbyStatus: byId('lobby-status'),
-  tableStage: byId('table-stage'), pocketRack: byId('pocket-rack'), shotBanner: byId('shot-banner'), shotBannerTitle: byId('shot-banner-title'), shotBannerCopy: byId('shot-banner-copy'),
+  tableStage: byId('table-stage'), pocketRack: byId('pocket-rack'), shotBanner: byId('shot-banner'), shotBannerTitle: byId('shot-banner-title'), shotBannerCopy: byId('shot-banner-copy'), roomShareStatus: byId('room-share-status'),
 };
 
 let mode: GameMode | null = null;
@@ -1029,6 +1029,65 @@ function handleNetworkMessage(message: Record<string, unknown>) {
 
 interface RoomPayload { code: string; ready: boolean; protocolVersion: number; turnIndex: number; players: PlayerInfo[]; snapshot: Snapshot | null }
 
+function roomInviteUrl(code = roomCode) {
+  const url = new URL(location.href);
+  url.searchParams.set('roomCode', code);
+  return url.toString();
+}
+
+function syncRoomCodeToUrl(code: string) {
+  const url = new URL(location.href);
+  url.searchParams.set('roomCode', code);
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+function setRoomShareStatus(message: string) {
+  elements.roomShareStatus.textContent = message;
+}
+
+async function copyText(value: string) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  document.body.append(field);
+  field.select();
+  const copied = document.execCommand('copy');
+  field.remove();
+  if (!copied) throw new Error('复制失败');
+}
+
+async function copyRoomInvite() {
+  if (!roomCode) return;
+  try {
+    await copyText(roomInviteUrl());
+    setRoomShareStatus('邀请链接已复制，发送给好友即可加入');
+  } catch {
+    setRoomShareStatus('复制失败，请手动复制地址栏链接');
+  }
+}
+
+async function shareRoomInvite() {
+  if (!roomCode) return;
+  const url = roomInviteUrl();
+  if (!navigator.share) {
+    await copyRoomInvite();
+    return;
+  }
+  try {
+    await navigator.share({ title: '中八台球房间', text: `邀请你加入中八台球房间 ${roomCode}`, url });
+    setRoomShareStatus('已打开系统分享');
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    setRoomShareStatus('无法打开系统分享，可使用“复制链接”发送邀请');
+  }
+}
+
 function applyRoom(room: RoomPayload) {
   if (room.protocolVersion !== PROTOCOL_VERSION) {
     location.reload();
@@ -1037,7 +1096,10 @@ function applyRoom(room: RoomPayload) {
   connectionLost = false;
   roomCode = room.code;
   players = room.players;
+  (byId('room-code') as HTMLInputElement).value = room.code;
+  syncRoomCodeToUrl(room.code);
   byId('room-code-display').textContent = room.code;
+  setRoomShareStatus('');
   elements.waiting.classList.toggle('hidden', room.ready);
   if (room.snapshot) applySnapshot(room.snapshot);
   else {
@@ -1083,8 +1145,14 @@ function returnToLobby() {
 }
 
 const nicknameInput = byId('nickname') as HTMLInputElement;
+const roomCodeInput = byId('room-code') as HTMLInputElement;
 let nicknameComposing = false;
 nicknameInput.value = randomNickname();
+const roomCodeFromUrl = new URLSearchParams(location.search).get('roomCode')?.trim().toUpperCase() || '';
+if (/^[A-F0-9]{6}$/.test(roomCodeFromUrl)) {
+  roomCodeInput.value = roomCodeFromUrl;
+  elements.lobbyStatus.textContent = `已识别房间 ${roomCodeFromUrl}，输入昵称后点击加入`;
+}
 nicknameInput.addEventListener('compositionstart', () => { nicknameComposing = true; });
 nicknameInput.addEventListener('compositionend', () => { nicknameComposing = false; nicknameInput.value = normalizeNickname(nicknameInput.value); });
 nicknameInput.addEventListener('input', () => { if (!nicknameComposing) nicknameInput.value = normalizeNickname(nicknameInput.value); });
@@ -1111,7 +1179,16 @@ byId('back-button').addEventListener('click', returnToLobby);
 byId('cancel-wait').addEventListener('click', returnToLobby);
 byId('result-exit').addEventListener('click', returnToLobby);
 byId('play-again').addEventListener('click', resetGame);
-byId('room-code-display').addEventListener('click', async () => { await navigator.clipboard?.writeText(roomCode); flashStatus('房间码已复制'); });
+byId('room-code-display').addEventListener('click', async () => {
+  try {
+    await copyText(roomCode);
+    setRoomShareStatus('房间号已复制');
+  } catch {
+    setRoomShareStatus('复制失败，请手动选择房间号');
+  }
+});
+byId('share-room').addEventListener('click', () => { void shareRoomInvite(); });
+byId('copy-room-link').addEventListener('click', () => { void copyRoomInvite(); });
 document.querySelectorAll<HTMLElement>('[data-close]').forEach((button) => button.addEventListener('click', () => byId(button.dataset.close || '').classList.add('hidden')));
 document.addEventListener('contextmenu', (event) => {
   if (event.target instanceof HTMLInputElement) return;

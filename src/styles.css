@@ -166,6 +166,9 @@ input:focus { border-color: #e7b95a; box-shadow: 0 0 0 3px rgba(231,185,90,.12);
 .loader { width: 34px; height: 34px; display: inline-block; margin-bottom: 14px; border: 3px solid #4a3d45; border-top-color: #f2c260; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .room-code { display: block; width: 100%; margin: 8px 0 14px; padding: 13px; border: 1px dashed #e7b95a; border-radius: 12px; background: #151016; color: #ffe196; font-size: 27px; letter-spacing: .22em; font-weight: 900; }
+.room-share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
+.room-share-actions button { min-height: 40px; padding-inline: 8px; font-size: 12px; }
+.room-share-status { min-height: 18px; margin: 0 0 10px; color: #9eeaff; font-size: 11px; line-height: 1.45; }
 .dialog small { display: block; margin-bottom: 15px; color: #9e9198; line-height: 1.5; }
 .secondary { border-color: #554650; background: #211920; }
 .close { position: absolute; z-index: 2; top: 15px; right: 15px; border: 0; background: transparent; color: #bbaab2; }
