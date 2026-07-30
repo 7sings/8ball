@@ -35,10 +35,11 @@ app.innerHTML = `
 
         <div class="precision-controls" aria-label="击球精细控制">
           <div class="spin-control">
-            <span>母球击点</span>
-            <button class="spin-ball" id="spin-ball" aria-label="选择母球击点"><i id="spin-marker"></i></button>
-            <small id="spin-label">中心球</small>
-            <button class="spin-reset" id="spin-reset">复位</button>
+            <button class="spin-entry" id="spin-entry" aria-haspopup="dialog" aria-controls="spin-modal" aria-expanded="false">
+              <span class="spin-preview" aria-hidden="true"><i id="spin-preview-marker"></i></span>
+              <span class="spin-entry-copy"><strong>母球击点</strong><small id="spin-label">中心球</small></span>
+              <em>调整</em>
+            </button>
           </div>
           <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>瞄准微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
         </div>
@@ -63,11 +64,28 @@ app.innerHTML = `
 
       <aside class="right-rail" aria-label="击球控制">
         <div class="power-caption"><span>力度</span><strong id="power-value">0%</strong></div>
-        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动设置力度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉蓄力</span></div>
-        <button class="shoot-button" id="shoot-button" type="button"><span>击球</span><small>SHOOT</small></button>
+        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉松手击球</span></div>
       </aside>
     </section>
   </main>
+
+  <section class="overlay spin-overlay hidden" id="spin-modal" role="dialog" aria-modal="true" aria-labelledby="spin-modal-title">
+    <div class="spin-dialog">
+      <div class="spin-picker-panel">
+        <button class="spin-picker" id="spin-picker" aria-label="拖动选择母球击点"><i id="spin-picker-marker"></i></button>
+        <span class="spin-axis spin-axis-horizontal" aria-hidden="true"></span>
+        <span class="spin-axis spin-axis-vertical" aria-hidden="true"></span>
+      </div>
+      <div class="spin-dialog-copy">
+        <p class="eyebrow">CUE CONTROL</p>
+        <h2 id="spin-modal-title">选择母球击点</h2>
+        <strong class="spin-readout" id="spin-modal-label">中心球</strong>
+        <div class="spin-legend" aria-hidden="true"><span>高杆</span><span>左塞</span><span>中心</span><span>右塞</span><span>低杆</span></div>
+        <p>在母球上拖动红点，位置会实时应用到下一杆。</p>
+        <div class="spin-actions"><button class="secondary" id="spin-reset">复位中心</button><button class="primary-button" id="spin-confirm">完成</button></div>
+      </div>
+    </div>
+  </section>
 
   <section class="overlay lobby" id="lobby">
     <div class="lobby-card">
@@ -100,7 +118,7 @@ app.innerHTML = `
   </section>
 
   <section class="overlay hidden" id="rules-modal">
-    <div class="dialog rules-dialog"><button class="close" data-close="rules-modal">关闭</button><p class="eyebrow">QUICK RULES</p><h2>中八规则</h2><ol><li>开球需有球落袋，或至少四颗目标球碰库；否则犯规。</li><li>开球后球局保持开放，首次合法进球确定全色球与花色球。</li><li>先碰错组、白球落袋、未碰球，或碰球后无球落袋且无球碰库，均为犯规。</li><li>犯规后交换球权，对手可在台面任意合法位置摆放白球。</li><li>清完本组球后可击打黑八；无需指定袋口。提前或犯规打进黑八判负。</li></ol><p>操作：拖动台面调整方向；母球击点控制高低杆与左右塞；下拉右侧力度条锁定力度，再点击“击球”。</p></div>
+    <div class="dialog rules-dialog"><button class="close" data-close="rules-modal">关闭</button><p class="eyebrow">QUICK RULES</p><h2>中八规则</h2><ol><li>开球需有球落袋，或至少四颗目标球碰库；否则犯规。</li><li>开球后球局保持开放，首次合法进球确定全色球与花色球。</li><li>先碰错组、白球落袋、未碰球，或碰球后无球落袋且无球碰库，均为犯规。</li><li>犯规后交换球权，对手可在台面任意合法位置摆放白球。</li><li>清完本组球后可击打黑八；无需指定袋口。提前或犯规打进黑八判负。</li></ol><p>操作：拖动台面调整方向；母球击点控制高低杆与左右塞；下拉右侧力度条蓄力，松手立即击球。</p></div>
   </section>
 
   <section class="overlay hidden" id="result-modal">
@@ -117,7 +135,9 @@ const elements = {
   lobby: byId('lobby'), waiting: byId('waiting'), rules: byId('rules-modal'), result: byId('result-modal'),
   statusTitle: byId('status-title'), statusMessage: byId('status-message'), turn: byId('turn-label'),
   ballInHand: byId('ball-in-hand'), powerMeter: byId('power-meter'), power: byId('power-fill'), powerHandle: byId('power-handle'),
-  powerValue: byId('power-value'), shootButton: byId('shoot-button') as HTMLButtonElement, spinBall: byId('spin-ball'), spinMarker: byId('spin-marker'), spinLabel: byId('spin-label'), lobbyStatus: byId('lobby-status'),
+  powerValue: byId('power-value'),
+  spinEntry: byId('spin-entry') as HTMLButtonElement, spinModal: byId('spin-modal'), spinPicker: byId('spin-picker'),
+  spinPreviewMarker: byId('spin-preview-marker'), spinPickerMarker: byId('spin-picker-marker'), spinLabel: byId('spin-label'), spinModalLabel: byId('spin-modal-label'), lobbyStatus: byId('lobby-status'),
   tableStage: byId('table-stage'), pocketRack: byId('pocket-rack'), shotBanner: byId('shot-banner'), shotBannerTitle: byId('shot-banner-title'), shotBannerCopy: byId('shot-banner-copy'),
 };
 
@@ -270,6 +290,8 @@ function resetShotControls(resetContact = true) {
   pointerActive = false;
   powerPointerActive = false;
   spinPointerActive = false;
+  elements.spinModal.classList.add('hidden');
+  elements.spinEntry.setAttribute('aria-expanded', 'false');
   aim = { point: null, power: 0, enabled: false };
   setPower(0);
   if (resetContact) setCueContact({ x: 0, y: 0 }, false);
@@ -576,19 +598,23 @@ function setPower(power: number) {
   elements.powerHandle.style.setProperty('--power-percent', `${normalized * 100}%`);
   elements.powerValue.textContent = `${Math.round(normalized * 100)}%`;
   elements.powerMeter.setAttribute('aria-valuenow', String(Math.round(normalized * 100)));
-  elements.shootButton.classList.toggle('ready', normalized >= 0.04);
 }
 
 function setCueContact(contact: CueContact, shouldSync = true) {
   const length = Math.hypot(contact.x, contact.y);
   const scale = length > PHYSICS.maxCueOffset ? PHYSICS.maxCueOffset / length : 1;
   cueContact = { x: contact.x * scale, y: contact.y * scale };
-  const visualRange = 27 / PHYSICS.maxCueOffset;
-  elements.spinMarker.style.left = `${50 + cueContact.x * visualRange}%`;
-  elements.spinMarker.style.top = `${50 - cueContact.y * visualRange}%`;
+  const previewRange = 27 / PHYSICS.maxCueOffset;
+  const pickerRange = 38 / PHYSICS.maxCueOffset;
+  elements.spinPreviewMarker.style.left = `${50 + cueContact.x * previewRange}%`;
+  elements.spinPreviewMarker.style.top = `${50 - cueContact.y * previewRange}%`;
+  elements.spinPickerMarker.style.left = `${50 + cueContact.x * pickerRange}%`;
+  elements.spinPickerMarker.style.top = `${50 - cueContact.y * pickerRange}%`;
   const vertical = cueContact.y > 0.18 ? '高杆' : cueContact.y < -0.18 ? '低杆' : '';
   const horizontal = cueContact.x > 0.18 ? '右塞' : cueContact.x < -0.18 ? '左塞' : '';
-  elements.spinLabel.textContent = [vertical, horizontal].filter(Boolean).join(' · ') || '中心球';
+  const label = [vertical, horizontal].filter(Boolean).join(' · ') || '中心球';
+  elements.spinLabel.textContent = label;
+  elements.spinModalLabel.textContent = label;
   if (shouldSync) syncAim(true);
 }
 
@@ -693,7 +719,7 @@ elements.powerMeter.addEventListener('pointerdown', (event) => {
   elements.powerMeter.setPointerCapture(event.pointerId);
   elements.powerMeter.classList.add('pulling');
   elements.statusTitle.textContent = '正在蓄力';
-  elements.statusMessage.textContent = '继续向下拉增加力度，松手锁定力度';
+  elements.statusMessage.textContent = '继续向下拉增加力度，松手立即击球';
   event.preventDefault();
 });
 
@@ -711,9 +737,9 @@ const releasePowerPointer = () => {
   if (!powerPointerActive) return;
   powerPointerActive = false;
   elements.powerMeter.classList.remove('pulling');
-  elements.statusTitle.textContent = aim.power >= 0.04 ? `力度已锁定 ${Math.round(aim.power * 100)}%` : '力度太小';
-  elements.statusMessage.textContent = aim.power >= 0.04 ? '点击右下方击球按钮完成击球' : '请重新下拉力度条设置击球力度';
+  const power = aim.power;
   syncAim(true);
+  commitShot(power);
 };
 elements.powerMeter.addEventListener('pointerup', releasePowerPointer);
 elements.powerMeter.addEventListener('pointercancel', () => {
@@ -742,39 +768,55 @@ elements.powerMeter.addEventListener('keydown', (event) => {
   }
 });
 
-elements.shootButton.addEventListener('click', () => {
-  if (!canShoot()) return;
-  ensureAim();
-  if (aim.power < 0.04) {
-    elements.statusTitle.textContent = '请先设置力度';
-    elements.statusMessage.textContent = '按住右侧力度条向下拉动';
-    return;
-  }
-  commitShot(aim.power);
-});
+function openSpinModal() {
+  if (!canShoot() || powerPointerActive) return;
+  spinPointerActive = false;
+  elements.spinModal.classList.remove('hidden');
+  elements.spinEntry.setAttribute('aria-expanded', 'true');
+  elements.statusTitle.textContent = '选择母球击点';
+  elements.statusMessage.textContent = '拖动弹窗中的红点，可精确设置高低杆与左右塞';
+  requestAnimationFrame(() => elements.spinPicker.focus());
+}
+
+function closeSpinModal() {
+  spinPointerActive = false;
+  elements.spinModal.classList.add('hidden');
+  elements.spinEntry.setAttribute('aria-expanded', 'false');
+  elements.statusTitle.textContent = '击点已设置';
+  elements.statusMessage.textContent = `${elements.spinModalLabel.textContent || '中心球'}，可继续瞄准或设置力度`;
+  syncAim(true);
+  if (!elements.spinEntry.disabled) elements.spinEntry.focus();
+}
 
 const updateSpinFromPointer = (event: PointerEvent) => {
-  const point = localPointFromClient(elements.spinBall, event.clientX, event.clientY);
-  const radius = Math.min(point.width, point.height) * 0.32;
+  const point = localPointFromClient(elements.spinPicker, event.clientX, event.clientY);
+  const radius = Math.min(point.width, point.height) * 0.38;
   setCueContact({
     x: (point.x - point.width / 2) / radius * PHYSICS.maxCueOffset,
     y: (point.height / 2 - point.y) / radius * PHYSICS.maxCueOffset,
-  });
+  }, false);
+  syncAim();
 };
 
-elements.spinBall.addEventListener('pointerdown', (event) => {
+elements.spinEntry.addEventListener('click', openSpinModal);
+elements.spinPicker.addEventListener('pointerdown', (event) => {
   if (!canShoot() || powerPointerActive) return;
   spinPointerActive = true;
-  elements.spinBall.setPointerCapture(event.pointerId);
+  elements.spinPicker.setPointerCapture(event.pointerId);
   updateSpinFromPointer(event);
   event.preventDefault();
 });
-elements.spinBall.addEventListener('pointermove', (event) => {
+elements.spinPicker.addEventListener('pointermove', (event) => {
   if (spinPointerActive) updateSpinFromPointer(event);
 });
-elements.spinBall.addEventListener('pointerup', () => { spinPointerActive = false; syncAim(true); });
-elements.spinBall.addEventListener('pointercancel', () => { spinPointerActive = false; });
+elements.spinPicker.addEventListener('pointerup', () => { spinPointerActive = false; syncAim(true); });
+elements.spinPicker.addEventListener('pointercancel', () => { spinPointerActive = false; });
 byId('spin-reset').addEventListener('click', () => { if (canShoot()) setCueContact({ x: 0, y: 0 }); });
+byId('spin-confirm').addEventListener('click', closeSpinModal);
+elements.spinModal.addEventListener('pointerdown', (event) => { if (event.target === elements.spinModal) closeSpinModal(); });
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !elements.spinModal.classList.contains('hidden')) closeSpinModal();
+});
 byId('aim-left').addEventListener('click', () => nudgeAim(-0.006108652));
 byId('aim-right').addEventListener('click', () => nudgeAim(0.006108652));
 
@@ -783,11 +825,15 @@ function updateHud() {
   if (readyToControl) ensureAim();
   elements.powerMeter.classList.toggle('locked', !readyToControl);
   elements.powerMeter.setAttribute('aria-disabled', String(!readyToControl));
-  elements.shootButton.disabled = !readyToControl;
-  elements.spinBall.classList.toggle('locked', !readyToControl);
+  elements.spinEntry.disabled = !readyToControl;
+  elements.spinPicker.classList.toggle('locked', !readyToControl);
   byId('aim-left').toggleAttribute('disabled', !readyToControl);
   byId('aim-right').toggleAttribute('disabled', !readyToControl);
   byId('spin-reset').toggleAttribute('disabled', !readyToControl);
+  if (!readyToControl) {
+    elements.spinModal.classList.add('hidden');
+    elements.spinEntry.setAttribute('aria-expanded', 'false');
+  }
   players.forEach((player, index) => {
     byId(`player-${index}-name`).textContent = player.nickname;
     const group = game.groups[index];
