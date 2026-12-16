@@ -8,7 +8,7 @@ import { createGameState, remainingFor, resolveShot } from './game/rules';
 import { canvasViewToClientPoint, canvasViewToTablePoint, clientToLocalPoint, tablePointToCanvasView } from './game/input-coordinates';
 import type { Ball, CueContact, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
-const PROTOCOL_VERSION = 10;
+const PROTOCOL_VERSION = 11;
 const NICKNAME_PREFIXES = ['清风', '星河', '赤焰', '青竹', '飞鱼', '月影', '闪电', '云雀'];
 const NICKNAME_SUFFIXES = ['球手', '猎手', '大师', '小将', '先锋', '玩家', '神杆', '新星'];
 

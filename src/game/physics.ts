@@ -1,3 +1,4 @@
+import { advanceBalls } from './contacts';
 import { CUSHION_JAWS, CUSHION_SEGMENTS, PHYSICS, POCKETS, TABLE } from './constants';
 import { findCapturingPocket, isPocketApproach } from './table-geometry';
 import type { Ball, CueContact, ShotRecord, Vec2 } from './types';
@@ -35,14 +36,14 @@ const orientBall = (ball: Ball, dt: number) => {
 export const createRack = (): Ball[] => {
   const balls: Ball[] = [{ id: 0, x: TABLE.centerX, y: 310, vx: 0, vy: 0, wx: 0, wy: 0, wz: 0, active: true, qx: 0, qy: 0, qz: 0, qw: 1 }];
   const rows = [[1], [9, 2], [3, 8, 10], [11, 4, 12, 5], [6, 13, 7, 14, 15]];
-  const spacing = TABLE.ballRadius * 2 + 0.6;
+  const spacing = TABLE.ballRadius * 2;
   const startY = 810;
   rows.forEach((row, rowIndex) => {
     row.forEach((id, column) => {
       balls.push({
         id,
         x: TABLE.centerX + (column - rowIndex / 2) * spacing,
-        y: startY + rowIndex * spacing * 0.87,
+        y: startY + rowIndex * spacing * Math.sqrt(3) / 2,
         vx: 0,
         vy: 0,
         wx: 0,
@@ -185,25 +186,9 @@ export class PoolPhysics {
       if (this.shot) {
         for (const ball of active) if (ball.active) this.applyPocketAttraction(ball, subDt);
       }
-      for (const ball of active) {
-        if (!ball.active) continue;
-        const travelX = ball.vx * subDt;
-        const travelY = ball.vy * subDt;
-        ball.x += travelX;
-        ball.y += travelY;
-        orientBall(ball, subDt);
-      }
-
+      advanceBalls(active, subDt, this.recordCollision);
       for (const ball of active) if (ball.active) this.handlePocketOrRail(ball);
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = 0; i < active.length; i++) {
-          if (!active[i].active) continue;
-          for (let j = i + 1; j < active.length; j++) {
-            if (active[j].active) this.handleBallCollision(active[i], active[j]);
-          }
-        }
-      }
-      for (const ball of active) if (ball.active) this.handlePocketOrRail(ball);
+      for (const ball of active) if (ball.active) orientBall(ball, subDt);
       for (const ball of active) {
         if (!ball.active) continue;
         const previous = previousPositions.get(ball.id);
@@ -373,50 +358,13 @@ export class PoolPhysics {
     }
   }
 
-  private handleBallCollision(a: Ball, b: Ball) {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const minDistance = TABLE.ballRadius * 2;
-    const distanceSquared = dx * dx + dy * dy;
-    if (distanceSquared >= minDistance * minDistance) return;
-    const distance = Math.sqrt(distanceSquared);
-    const nx = distance > 0.0001 ? dx / distance : (a.id < b.id ? 1 : -1);
-    const ny = distance > 0.0001 ? dy / distance : 0;
-    const overlap = minDistance - distance;
-    const correction = Math.max(0, overlap - 0.01) * 0.51;
-    a.x -= nx * correction;
-    a.y -= ny * correction;
-    b.x += nx * correction;
-    b.y += ny * correction;
-
-    const closingSpeed = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-    if (closingSpeed > 0) {
-      const impulse = closingSpeed * (1 + PHYSICS.ballRestitution) * 0.5;
-      a.vx -= impulse * nx;
-      a.vy -= impulse * ny;
-      b.vx += impulse * nx;
-      b.vy += impulse * ny;
-
-      const tangentX = -ny;
-      const tangentY = nx;
-      const tangentialContactSpeed = (a.vx - b.vx) * tangentX + (a.vy - b.vy) * tangentY
-        + TABLE.ballRadius * (a.wz + b.wz);
-      const maximumFrictionImpulse = PHYSICS.ballFriction * impulse;
-      const frictionImpulse = Math.max(-maximumFrictionImpulse, Math.min(maximumFrictionImpulse, -tangentialContactSpeed / 7));
-      a.vx += frictionImpulse * tangentX;
-      a.vy += frictionImpulse * tangentY;
-      b.vx -= frictionImpulse * tangentX;
-      b.vy -= frictionImpulse * tangentY;
-      const angularImpulse = 2.5 * frictionImpulse / TABLE.ballRadius;
-      a.wz += angularImpulse;
-      b.wz += angularImpulse;
-      if (closingSpeed > 12) this.eventCallback?.({ type: 'ball-collision', intensity: this.normalizeImpact(closingSpeed, 900, 0.05) });
-    }
+  private readonly recordCollision = (a: Ball, b: Ball, closingSpeed: number) => {
+    if (closingSpeed > 12) this.eventCallback?.({ type: 'ball-collision', intensity: this.normalizeImpact(closingSpeed, 900, 0.05) });
     if (this.shot?.firstHit === null) {
       if (a.id === 0 && b.id !== 0) this.shot.firstHit = b.id;
       if (b.id === 0 && a.id !== 0) this.shot.firstHit = a.id;
     }
-  }
+  };
 
   private normalizeImpact(value: number, expectedMax: number, minimum: number) {
     return Math.min(1, Math.max(minimum, value / expectedMax));

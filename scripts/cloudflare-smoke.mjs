@@ -2,7 +2,7 @@ import WebSocket from 'ws';
 
 const baseUrl = (process.argv[2] || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const wsBaseUrl = baseUrl.replace(/^http/, 'ws');
-const protocolVersion = 10;
+const protocolVersion = 11;
 
 const roomResponse = await fetch(`${baseUrl}/api/rooms`, {
   method: 'POST',

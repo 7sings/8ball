@@ -71,3 +71,59 @@ test('aiming into a frozen cushion stops immediately', () => {
   assert.equal(raycastTable(point, { x: -1, y: 0 }).distance, 0);
   assert.ok(raycastTable(point, { x: 1, y: 0 }).distance > 400);
 });
+
+function sampleBreak({ power = 0.85, spin = 0, angle = 0, fps = 120, balls = createRack(), seconds = 0.8 } = {}) {
+  const physics = new PoolPhysics(balls);
+  const cue = physics.balls.find(ball => ball.id === 0);
+  const contactY = balls.find(ball => ball.id === 1).y - TABLE.ballRadius * 2;
+  const speed = PHYSICS.maxShotSpeed * power * (1 - 0.075 * spin ** 2);
+  assert.ok(physics.shoot({ x: Math.sin(angle) * speed, y: Math.cos(angle) * speed }, { x: 0, y: spin }));
+  for (let frame = 0; frame < Math.round(fps * seconds); frame++) physics.update(1 / fps);
+  assert.ok(cue.active);
+  return { dx: cue.x - TABLE.centerX, retreat: contactY - cue.y, vy: cue.vy };
+}
+
+test('a firm square break rebounds straight, regardless of render rate or ball order', () => {
+  const shot = sampleBreak();
+  assert.ok(shot.retreat > 2 * TABLE.ballRadius && shot.vy < 0);
+  assert.ok(Math.abs(shot.dx) < 0.01);
+  assert.ok(sampleBreak({ power: 1 }).retreat > shot.retreat);
+  for (const fps of [30, 60]) assert.deepEqual(sampleBreak({ fps }), shot);
+  const reversed = sampleBreak({ balls: createRack().reverse() });
+  assert.ok(Math.abs(reversed.dx) < 0.01 && Math.abs(reversed.retreat - shot.retreat) < 0.01);
+});
+
+test('draw extends the rebound, follow brakes it, and a single ball does not act like a rack', () => {
+  const center = sampleBreak();
+  const follow = sampleBreak({ spin: 0.24 });
+  assert.ok(sampleBreak({ spin: -0.32 }).retreat > center.retreat);
+  assert.ok(follow.retreat < center.retreat && follow.vy > 0);
+  // Sample before the object ball can return from the end cushion.
+  const single = sampleBreak({ balls: createRack().slice(0, 2), seconds: 0.35 });
+  assert.ok(single.retreat <= 0 && single.vy >= 0);
+});
+
+test('equal cuts on opposite sides of the apex produce mirrored cue paths', () => {
+  const left = sampleBreak({ angle: -0.012 });
+  const right = sampleBreak({ angle: 0.012 });
+  assert.ok(right.dx > TABLE.ballRadius);
+  assert.ok(Math.abs(left.dx + right.dx) < 0.01);
+  assert.ok(Math.abs(left.retreat - right.retreat) < 0.01);
+});
+
+test('a frozen cluster transfers momentum without creating energy, even on a step boundary', async () => {
+  const { advanceBalls } = await server.ssrLoadModule('/src/game/contacts.ts');
+  const balls = createRack();
+  const speed = PHYSICS.maxShotSpeed;
+  const cue = balls[0];
+  cue.vy = speed;
+  cue.y = balls[1].y - 2 * TABLE.ballRadius - speed * PHYSICS.fixedStep;
+  let first;
+  advanceBalls(balls, PHYSICS.fixedStep, (a, b) => { first ??= [a.id, b.id]; });
+  assert.deepEqual(first, [0, 1]);
+  assert.ok(cue.vy < 0);
+  assert.ok(Math.abs(balls.reduce((sum, b) => sum + b.vy, 0) - speed) < 1e-6);
+  assert.ok(Math.abs(balls.reduce((sum, b) => sum + b.vx, 0)) < 1e-6);
+  const energy = balls.reduce((sum, b) => sum + b.vx ** 2 + b.vy ** 2 + 0.4 * (TABLE.ballRadius * b.wz) ** 2, 0);
+  assert.ok(energy <= speed ** 2);
+});
