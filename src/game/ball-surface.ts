@@ -41,7 +41,7 @@ const BALL_RGB = Object.keys(BALL_COLORS).reduce<Record<number, [number, number,
 const createSurfacePixels = () => {
   const pixels: SurfacePixel[] = [];
   const lightLength = Math.hypot(-0.42, -0.5, 0.76);
-  const lightX = -0.42 / lightLength;
+  const lightX = 0.42 / lightLength;
   const lightY = -0.5 / lightLength;
   const lightZ = 0.76 / lightLength;
   const halfLength = Math.hypot(lightX, lightY, lightZ + 1);
@@ -141,8 +141,10 @@ const renderSurface = (ball: Ball) => {
     const localX = r00 * pixel.x + r10 * pixel.y + r20 * pixel.z;
     const localY = r01 * pixel.x + r11 * pixel.y + r21 * pixel.z;
     const localZ = r02 * pixel.x + r12 * pixel.y + r22 * pixel.z;
-    const textureX = localZ < 0 ? -localX : localX;
-    const textureRadiusSquared = textureX * textureX + localY * localY;
+    // Counter the quarter-turn of the landscape canvas in the initial rack.
+    const textureX = localZ < 0 ? -localY : localY;
+    const textureY = -localX;
+    const textureRadiusSquared = textureX * textureX + textureY * textureY;
     let red: number;
     let green: number;
     let blue: number;
@@ -152,14 +154,14 @@ const renderSurface = (ball: Ball) => {
 
     if (useSourceLabel) {
       const sourceX = Math.min(frame.x + frame.size - 1, Math.max(frame.x, Math.round(frame.x + (textureX * 0.5 + 0.5) * (frame.size - 1))));
-      const sourceY = Math.min(frame.y + frame.size - 1, Math.max(frame.y, Math.round(frame.y + (localY * 0.5 + 0.5) * (frame.size - 1))));
+      const sourceY = Math.min(frame.y + frame.size - 1, Math.max(frame.y, Math.round(frame.y + (textureY * 0.5 + 0.5) * (frame.size - 1))));
       const sourceOffset = (sourceY * sourceWidth + sourceX) * 4;
       red = source[sourceOffset];
       green = source[sourceOffset + 1];
       blue = source[sourceOffset + 2];
     } else if (ball.id === 0) {
       red = 239; green = 237; blue = 227;
-    } else if (ball.id >= 9 && Math.abs(localY) > STRIPE_HALF_WIDTH) {
+    } else if (ball.id >= 9 && Math.abs(textureY) > STRIPE_HALF_WIDTH) {
       red = 242; green = 237; blue = 226;
     } else {
       red = base[0]; green = base[1]; blue = base[2];

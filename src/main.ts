@@ -18,54 +18,65 @@ if (!app) throw new Error('Missing app root');
 app.innerHTML = `
   <main class="app-shell">
     <section class="game-card" aria-label="中八台球游戏">
-      <aside class="left-rail">
-        <header class="scoreboard">
-          <div class="game-title"><span>CHINESE</span><strong>8-BALL</strong><small id="turn-label">准备开始</small><div class="pocket-rack" id="pocket-rack" aria-label="已落袋目标球"></div></div>
-          <div class="player player-one" data-player="0">
-            <span class="avatar avatar-one" role="img" aria-label="玩家 1 头像"></span>
-            <span class="player-copy"><strong id="player-0-name">玩家 1</strong><small id="player-0-group">未分组</small><span class="target-balls" id="player-0-targets"></span></span>
-            <b id="player-0-left">7</b>
-          </div>
-          <div class="player player-two" data-player="1">
-            <span class="avatar avatar-two" role="img" aria-label="玩家 2 头像"></span>
-            <span class="player-copy"><strong id="player-1-name">玩家 2</strong><small id="player-1-group">未分组</small><span class="target-balls" id="player-1-targets"></span></span>
-            <b id="player-1-left">7</b>
-          </div>
-        </header>
-
-        <div class="precision-controls" aria-label="击球精细控制">
-          <div class="spin-control">
-            <button class="spin-entry" id="spin-entry" aria-haspopup="dialog" aria-controls="spin-modal" aria-expanded="false">
-              <span class="spin-preview" aria-hidden="true"><i id="spin-preview-marker"></i></span>
-              <span class="spin-entry-copy"><strong>母球击点</strong><small id="spin-label">中心球</small></span>
-              <em>调整</em>
-            </button>
-          </div>
-          <div class="aim-nudge" aria-label="瞄准微调"><button id="aim-left" aria-label="向左微调">−</button><span>瞄准微调</span><button id="aim-right" aria-label="向右微调">+</button></div>
+      <header class="scoreboard">
+        <button class="icon-button" id="back-button" aria-label="返回大厅" title="返回大厅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 7V3H3v18h11v-4M8 12h14m-4-4 4 4-4 4"/></svg>
+        </button>
+        <div class="match">
+          ${[0, 1].map(index => `
+            <div class="player" data-player="${index}">
+              <span class="avatar" role="img"></span>
+              <span class="player-copy">
+                <strong id="player-${index}-name"></strong>
+                <span class="target-balls" id="player-${index}-targets"></span>
+              </span>
+              <span class="remaining"><span id="player-${index}-group"></span><b id="player-${index}-left"></b></span>
+            </div>
+          `).join('')}
+          <div class="turn" id="turn-label" role="status"></div>
         </div>
+        <div class="utility-actions">
+          <button class="icon-button" id="sound-button" aria-label="关闭声音" title="声音">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path class="waves" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="slash" d="m17 10 5 5m0-5-5 5"/></svg>
+          </button>
+          <button class="icon-button" id="rules-button" aria-label="查看规则" title="中八规则">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+          </button>
+        </div>
+      </header>
 
-        <footer class="control-bar">
-          <div class="shot-copy"><strong id="status-title">调整角度与击点</strong><small id="status-message">拖动台面瞄准，右侧设置力度后击球</small></div>
-          <div class="utility-actions">
-            <button class="icon-button asset-button exit-button" id="back-button" aria-label="返回大厅" title="退出"></button>
-            <button class="icon-button asset-button sound-button" id="sound-button" aria-label="关闭声音" title="声音"></button>
-            <button class="icon-button asset-button rules-button" id="rules-button" aria-label="查看规则" title="规则"></button>
-          </div>
-        </footer>
+      <aside class="precision-controls" aria-label="击球精细控制">
+        <button class="spin-entry" id="spin-entry" aria-haspopup="dialog" aria-controls="spin-modal" aria-expanded="false" title="调整母球击点">
+          <span class="spin-preview" aria-hidden="true"><i id="spin-preview-marker"></i></span>
+          <span class="sr-only">母球击点</span><span id="spin-label">中心球</span>
+        </button>
+        <div class="aim-nudge">
+          <button id="aim-right" aria-label="向右微调"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
+          <span>微调</span>
+          <button id="aim-left" aria-label="向左微调"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/></svg></button>
+        </div>
       </aside>
 
-      <div class="table-wrap">
-        <div class="table-stage" id="table-stage">
-          <canvas id="table" width="1160" height="640" aria-label="横向台球桌"></canvas>
-          <div class="ball-in-hand" id="ball-in-hand">自由球：点击台面放置白球</div>
-          <div class="shot-banner" id="shot-banner" aria-live="polite"><strong id="shot-banner-title">漂亮进球!</strong><small id="shot-banner-copy">NICE SHOT</small></div>
-        </div>
+      <div class="table-stage" id="table-stage">
+        <canvas id="table" width="1160" height="640" aria-label="横向台球桌"></canvas>
+        <div class="shot-banner" id="shot-banner" aria-live="polite"><strong id="shot-banner-title"></strong><small id="shot-banner-copy"></small></div>
       </div>
 
       <aside class="right-rail" aria-label="击球控制">
-        <div class="power-caption"><span>力度</span><strong id="power-value">0%</strong></div>
-        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="power-fill"></i><b id="power-handle"></b><span>下拉松手击球</span></div>
+        <strong id="power-value">0%</strong>
+        <div class="power-meter" id="power-meter" role="slider" tabindex="0" aria-orientation="vertical" aria-label="击球力度，按住向下拉动，松手击球" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <i id="power-fill"></i><b id="power-handle"></b>
+        </div>
+        <span>下拉击球</span>
       </aside>
+
+      <footer class="control-bar">
+        <div class="shot-copy" role="status">
+          <strong id="status-title"></strong><span id="status-message"></span>
+          <span class="ball-in-hand" id="ball-in-hand">点击台面放置白球</span>
+        </div>
+        <div class="pocket-rack" id="pocket-rack" aria-label="已落袋目标球"></div>
+      </footer>
     </section>
   </main>
 
@@ -77,7 +88,6 @@ app.innerHTML = `
         <span class="spin-axis spin-axis-vertical" aria-hidden="true"></span>
       </div>
       <div class="spin-dialog-copy">
-        <p class="eyebrow">CUE CONTROL</p>
         <h2 id="spin-modal-title">选择母球击点</h2>
         <strong class="spin-readout" id="spin-modal-label">中心球</strong>
         <div class="spin-legend" aria-hidden="true"><span>高杆</span><span>左塞</span><span>中心</span><span>右塞</span><span>低杆</span></div>
@@ -195,8 +205,15 @@ function fitCanvasToStage() {
   const landscapeRatio = TABLE.height / TABLE.width;
   const width = Math.min(availableWidth, availableHeight * landscapeRatio);
   const height = width / landscapeRatio;
-  canvas.style.width = `${Math.floor(width)}px`;
-  canvas.style.height = `${Math.floor(height)}px`;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  // Logical coordinates stay fixed. Limit the backing store on high-DPI devices.
+  const scale = Math.min(2, Math.max(1, width * window.devicePixelRatio / TABLE.height));
+  const pixels = Math.round(TABLE.height * scale);
+  if (canvas.width !== pixels) {
+    canvas.width = pixels;
+    canvas.height = Math.round(TABLE.width * scale);
+  }
 }
 
 function localPointFromClient(element: HTMLElement, clientX: number, clientY: number) {
@@ -289,6 +306,7 @@ function ensureAim() {
 function resetShotControls(resetContact = true) {
   pointerActive = false;
   powerPointerActive = false;
+  elements.powerMeter.classList.remove('pulling');
   spinPointerActive = false;
   elements.spinModal.classList.add('hidden');
   elements.spinEntry.setAttribute('aria-expanded', 'false');
@@ -592,9 +610,7 @@ function pointFromEvent(event: PointerEvent): Vec2 {
 
 function setPower(power: number) {
   const normalized = Math.min(1, Math.max(0, power));
-  elements.power.style.setProperty('--power', String(normalized));
   elements.power.style.setProperty('--power-percent', `${normalized * 100}%`);
-  elements.powerHandle.style.setProperty('--power', String(normalized));
   elements.powerHandle.style.setProperty('--power-percent', `${normalized * 100}%`);
   elements.powerValue.textContent = `${Math.round(normalized * 100)}%`;
   elements.powerMeter.setAttribute('aria-valuenow', String(Math.round(normalized * 100)));
@@ -613,7 +629,7 @@ function setCueContact(contact: CueContact, shouldSync = true) {
   const vertical = cueContact.y > 0.18 ? '高杆' : cueContact.y < -0.18 ? '低杆' : '';
   const horizontal = cueContact.x > 0.18 ? '右塞' : cueContact.x < -0.18 ? '左塞' : '';
   const label = [vertical, horizontal].filter(Boolean).join(' · ') || '中心球';
-  elements.spinLabel.textContent = label;
+  elements.spinLabel.textContent = label.replace(' · ', '');
   elements.spinModalLabel.textContent = label;
   if (shouldSync) syncAim(true);
 }
@@ -710,7 +726,7 @@ canvas.addEventListener('pointerup', releaseAimPointer);
 canvas.addEventListener('pointercancel', releaseAimPointer);
 
 elements.powerMeter.addEventListener('pointerdown', (event) => {
-  if (!canShoot()) return;
+  if (!canShoot() || powerPointerActive || pointerActive) return;
   ensureAim();
   powerPointerActive = true;
   powerPointerStart = localPointFromClient(elements.powerMeter, event.clientX, event.clientY).y;
@@ -724,7 +740,7 @@ elements.powerMeter.addEventListener('pointerdown', (event) => {
 });
 
 elements.powerMeter.addEventListener('pointermove', (event) => {
-  if (!powerPointerActive) return;
+  if (!powerPointerActive || !elements.powerMeter.hasPointerCapture(event.pointerId)) return;
   const point = localPointFromClient(elements.powerMeter, event.clientX, event.clientY);
   const power = Math.min(1, Math.max(0, (point.y - powerPointerStart) / Math.max(80, point.height * 0.72)));
   aim = { ...aim, power };
@@ -733,8 +749,8 @@ elements.powerMeter.addEventListener('pointermove', (event) => {
   syncAim();
 });
 
-const releasePowerPointer = () => {
-  if (!powerPointerActive) return;
+const releasePowerPointer = (event: PointerEvent) => {
+  if (!powerPointerActive || !elements.powerMeter.hasPointerCapture(event.pointerId)) return;
   powerPointerActive = false;
   elements.powerMeter.classList.remove('pulling');
   const power = aim.power;
@@ -742,7 +758,7 @@ const releasePowerPointer = () => {
   commitShot(power);
 };
 elements.powerMeter.addEventListener('pointerup', releasePowerPointer);
-elements.powerMeter.addEventListener('pointercancel', () => {
+const cancelPowerPointer = () => {
   if (!powerPointerActive) return;
   powerPointerActive = false;
   elements.powerMeter.classList.remove('pulling');
@@ -750,10 +766,13 @@ elements.powerMeter.addEventListener('pointercancel', () => {
   setPower(0);
   syncAim(true);
   updateHud();
-});
+};
+elements.powerMeter.addEventListener('pointercancel', cancelPowerPointer);
+elements.powerMeter.addEventListener('lostpointercapture', cancelPowerPointer);
+window.addEventListener('blur', cancelPowerPointer);
 
 elements.powerMeter.addEventListener('keydown', (event) => {
-  if (!canShoot()) return;
+  if (!canShoot() || powerPointerActive) return;
   ensureAim();
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     const delta = event.key === 'ArrowDown' ? 0.05 : -0.05;
@@ -838,17 +857,23 @@ function updateHud() {
     byId(`player-${index}-name`).textContent = player.nickname;
     const group = game.groups[index];
     byId(`player-${index}-group`).textContent = group === 'solid' ? '全色球' : group === 'stripe' ? '花色球' : '未分组';
-    byId(`player-${index}-left`).textContent = String(remainingFor(physics.balls, group) ?? 7);
+    const remaining = remainingFor(physics.balls, group) ?? 7;
+    const counter = byId(`player-${index}-left`);
+    counter.textContent = String(remaining);
+    counter.title = group ? `剩余 ${remaining} 颗` : '全色球、花色球均可击打';
     renderTargets(index, group);
     const node = document.querySelector<HTMLElement>(`[data-player="${index}"]`);
-    node?.style.setProperty('--player-color', player.color);
+    node?.classList.toggle('grouped', Boolean(group));
     node?.classList.toggle('active', game.winner === null && game.turnIndex === index);
     node?.querySelector<HTMLElement>('.avatar')?.setAttribute('aria-label', `${player.nickname}头像`);
   });
   renderPocketRack();
   const current = players[game.turnIndex] || players[0];
-  elements.turn.textContent = mode === 'practice' ? '练习模式' : `轮到 ${current.nickname}`;
-  elements.ballInHand.classList.toggle('visible', game.ballInHand);
+  const phase = mode === 'practice' ? '练习模式' : game.groups[0] ? '对局中' : '未分组';
+  elements.turn.textContent = phase;
+  elements.turn.setAttribute('aria-label', `${phase}，轮到 ${current.nickname}`);
+  elements.turn.title = phase === '未分组' ? '全色球、花色球均可击打' : phase;
+  elements.ballInHand.classList.toggle('visible', game.ballInHand && (mode !== 'online' || localPlayerIndex === game.turnIndex));
   if (game.winner !== null) {
     elements.statusTitle.textContent = `${players[game.winner]?.nickname || `玩家 ${game.winner + 1}`} 获胜`;
   } else if (mode === 'online' && connectionLost) {
@@ -860,9 +885,9 @@ function updateHud() {
   } else if (mode === 'online' && localPlayerIndex !== game.turnIndex) {
     elements.statusTitle.textContent = '等待对手击球';
   } else if (game.ballInHand) {
-    elements.statusTitle.textContent = '请放置白球';
+    elements.statusTitle.textContent = '自由球';
   } else {
-    elements.statusTitle.textContent = '调整角度与击点';
+    elements.statusTitle.textContent = '';
   }
   elements.statusMessage.textContent = game.message;
 }
@@ -870,7 +895,7 @@ function updateHud() {
 function renderTargets(playerIndex: number, group: GameState['groups'][number]) {
   const container = byId(`player-${playerIndex}-targets`);
   if (!group) {
-    container.innerHTML = `<span class="target-ball open" style="${ballSpriteStyle(1)}" title="开放球局：可击打全色球"></span><span class="target-ball open" style="${ballSpriteStyle(9)}" title="开放球局：可击打花色球"></span><em>均可</em>`;
+    container.replaceChildren();
     return;
   }
   const ids = group === 'solid' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
@@ -1204,9 +1229,7 @@ function frame(now: number) {
   physics.update((now - lastFrame) / 1000);
   lastFrame = now;
   updatePocketFeedback(now);
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.setTransform(0, -1, 1, 0, 0, TABLE.width);
+  context.setTransform(0, -canvas.height / TABLE.width, canvas.width / TABLE.height, 0, 0, canvas.height);
   drawTable(context, physics.balls, aim, pocketDrops, now);
   context.setTransform(1, 0, 0, 1, 0, 0);
   requestAnimationFrame(frame);
