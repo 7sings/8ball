@@ -1,3 +1,11 @@
+// Scale the clear opening between the rounded noses, not the distance
+// between their centres. 85 / 88 mm is a table choice, not a universal rule.
+const ballRadius = 15;
+const jawRadius = 10;
+const unitsPerMm = 2 * ballRadius / 57.15;
+const cornerRadius = 85 * unitsPerMm / 2;
+const sideRadius = 88 * unitsPerMm / 2;
+
 export const TABLE = {
   width: 640,
   height: 1160,
@@ -7,20 +15,22 @@ export const TABLE = {
   bottom: 1090,
   centerX: 320,
   centerY: 580,
-  ballRadius: 15,
-  pocketRadius: 30,
-  jawRadius: 10,
-  cornerMouthOffset: 44,
-  sideMouthHalfWidth: 46,
+  ballRadius, jawRadius, cornerRadius, sideRadius,
+  cornerMouthOffset: (cornerRadius + jawRadius) * Math.SQRT2 - jawRadius,
+  sideMouthHalfWidth: sideRadius + jawRadius,
+  sidePocketInset: 48,
+  cornerPocketInset: 58,
 } as const;
 
+const c = TABLE.cornerPocketInset;
+const m = TABLE.sidePocketInset;
 export const POCKETS = [
-  { x: 58, y: 58 },
-  { x: 582, y: 58 },
-  { x: 58, y: TABLE.centerY },
-  { x: 582, y: TABLE.centerY },
-  { x: 58, y: 1102 },
-  { x: 582, y: 1102 },
+  { x: c, y: c, radius: cornerRadius },
+  { x: TABLE.width - c, y: c, radius: cornerRadius },
+  { x: m, y: TABLE.centerY, radius: sideRadius },
+  { x: TABLE.width - m, y: TABLE.centerY, radius: sideRadius },
+  { x: c, y: TABLE.height - c, radius: cornerRadius },
+  { x: TABLE.width - c, y: TABLE.height - c, radius: cornerRadius },
 ] as const;
 
 export interface CushionSegment {
@@ -45,7 +55,10 @@ export const CUSHION_SEGMENTS: CushionSegment[] = [
 ];
 
 export const CUSHION_JAWS = CUSHION_SEGMENTS.reduce<Array<{ x: number; y: number }>>((points, segment) => {
-  const candidates = [{ x: segment.x1, y: segment.y1 }, { x: segment.x2, y: segment.y2 }];
+  // Tangent to the playing edge, so a ball rolling along a rail does
+  // not hit a protruding jaw before the actual end of the cushion.
+  const dx = segment.normalX * jawRadius, dy = segment.normalY * jawRadius;
+  const candidates = [{ x: segment.x1 - dx, y: segment.y1 - dy }, { x: segment.x2 - dx, y: segment.y2 - dy }];
   for (const candidate of candidates) {
     if (!points.some((point) => point.x === candidate.x && point.y === candidate.y)) points.push(candidate);
   }
@@ -72,9 +85,11 @@ export const PHYSICS = {
   followSpinScale: 2.65,
   sideSpinScale: 2.15,
   settleFrames: 18,
-  pocketCaptureRadius: 34,
-  pocketAttractionRadius: 62,
-  pocketAttractionStrength: 2450,
+  // The ball centre must pass the jaws before the drop animation starts.
+  cornerCaptureRadius: 19,
+  sideCaptureRadius: 14,
+  pocketAttractionRadius: 33,
+  pocketAttractionStrength: 900,
   pocketFunnelDragPerSecond: 0.34,
   pocketDropDuration: 0.35,
 } as const;

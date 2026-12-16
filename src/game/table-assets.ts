@@ -1,4 +1,4 @@
-import { PHYSICS, POCKETS, TABLE } from './constants';
+import { POCKETS, TABLE } from './constants';
 
 // The world is portrait. Paint each static layer once in landscape, then
 // composite in world space so pockets, rail noses and shots use the same units.
@@ -63,8 +63,8 @@ function bed(ctx: Brush) {
 
   for (const pocket of POCKETS) {
     const x = pocket.y, y = height - pocket.x;
-    const radius = PHYSICS.pocketCaptureRadius;
-    const well = ctx.createRadialGradient(x, y, radius * .72, x, y, radius + 5);
+    const radius = pocket.radius;
+    const well = ctx.createRadialGradient(x, y, radius * .72, x, y, radius + 2);
     well.addColorStop(0, '#030302');
     well.addColorStop(.74, '#0c0805');
     well.addColorStop(1, '#00000000');
@@ -114,15 +114,17 @@ function rail(ctx: Brush, length: number, nap: CanvasPattern) {
   }
 
   const cushion = (start: number, end: number) => {
-    const bevel = edge - timber;
+    const r = TABLE.jawRadius;
+    const cy = edge - r;
+    const startAngle = start === jaw ? Math.PI * .75 : Math.PI;
+    const endAngle = end === length - jaw ? Math.PI * .25 : 0;
+    const bevel = r * Math.SQRT2 + cy - timber;
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(start - bevel, timber);
-    ctx.lineTo(end + bevel, timber);
-    ctx.lineTo(end + 5, edge - 4);
-    ctx.quadraticCurveTo(end + 2, edge, end - 2, edge);
-    ctx.lineTo(start + 2, edge);
-    ctx.quadraticCurveTo(start - 2, edge, start - 5, edge - 4);
+    ctx.moveTo(start - (start === jaw ? bevel : r), timber);
+    ctx.lineTo(end + (end === length - jaw ? bevel : r), timber);
+    ctx.arc(end, cy, r, endAngle, Math.PI / 2);
+    ctx.arc(start, cy, r, Math.PI / 2, startAngle);
     ctx.closePath();
     ctx.shadowColor = '#000b'; ctx.shadowBlur = 16;
     const transform = ctx.getTransform();
@@ -153,7 +155,7 @@ function cap(ctx: Brush, middle: boolean) {
   const gold = ['#513019', '#d3ab6f', '#fff1c4', '#aa7a3e', '#654224', '#d9b57c'];
   ctx.beginPath();
   if (middle) {
-    ctx.rect(-51, 1, 102, timber);
+    ctx.rect(-39, 1, 78, timber);
   } else {
     ctx.moveTo(1, 89); ctx.lineTo(1, 58);
     ctx.arcTo(1, 1, 58, 1, 57);
@@ -161,19 +163,21 @@ function cap(ctx: Brush, middle: boolean) {
     ctx.closePath();
   }
   ctx.save();
-  if (middle) ctx.translate(-51, 0);
+  if (middle) ctx.translate(-39, 0);
   ctx.fillStyle = ramp(ctx, 95, 30, gold);
   ctx.fill();
   ctx.strokeStyle = '#231508'; ctx.lineWidth = 3; ctx.stroke();
   ctx.strokeStyle = '#ffe8b3'; ctx.lineWidth = 1; ctx.stroke();
   ctx.restore();
   // Leather pocket liner above the brass, open on the playing side.
-  const x = middle ? 0 : 58;
+  const x = middle ? 0 : TABLE.cornerPocketInset;
+  const y = middle ? TABLE.sidePocketInset : TABLE.cornerPocketInset;
+  const radius = middle ? TABLE.sideRadius : TABLE.cornerRadius;
   ctx.beginPath();
-  ctx.arc(x, 58, 35, middle ? Math.PI : .45 * Math.PI, middle ? 2 * Math.PI : 2.05 * Math.PI);
+  ctx.arc(x, y, radius, middle ? Math.PI : Math.PI / 2, 2 * Math.PI);
   ctx.strokeStyle = '#f7cf90'; ctx.lineWidth = 4; ctx.stroke();
   ctx.strokeStyle = '#332317'; ctx.lineWidth = 2.5; ctx.stroke();
-  const lining = ctx.createRadialGradient(x, 58, 14, x, 58, 35);
+  const lining = ctx.createRadialGradient(x, y, radius * .55, x, y, radius);
   lining.addColorStop(0, '#030302');
   lining.addColorStop(.7, '#0a0705');
   lining.addColorStop(1, '#3d2615');

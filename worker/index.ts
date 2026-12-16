@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const PROTOCOL_VERSION = 9;
+const PROTOCOL_VERSION = 10;
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_CUE_OFFSET = 0.82;
 const ROOM_STORAGE_KEY = 'room';

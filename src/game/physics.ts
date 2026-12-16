@@ -357,7 +357,7 @@ export class PoolPhysics {
     const closeness = 1 - distance / attractionRadius;
     const speed = Math.hypot(ball.vx, ball.vy);
     const speedFactor = Math.max(0.28, 1 - speed / 1200);
-    const acceleration = (280 + PHYSICS.pocketAttractionStrength * closeness * closeness) * speedFactor;
+    const acceleration = PHYSICS.pocketAttractionStrength * closeness * closeness * speedFactor;
     ball.vx += (nearest.x - ball.x) / distance * acceleration * dt;
     ball.vy += (nearest.y - ball.y) / distance * acceleration * dt;
     const damping = Math.pow(PHYSICS.pocketFunnelDragPerSecond, closeness * closeness * dt);

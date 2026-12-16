@@ -1,9 +1,9 @@
 import { BALL_COLORS, TABLE } from './constants';
 import { ballAtlas, BALL_SPRITE_FRAMES } from './ball-assets';
 import { drawBallSurface } from './ball-surface';
-import { cueImage } from './cue-assets';
+import { drawCue } from './cue-assets';
 import { tableBed, tableSurround } from './table-assets';
-import { raycastTable } from './table-geometry';
+import { traceShot } from './table-geometry';
 import type { Ball, Vec2 } from './types';
 
 export interface AimState {
@@ -29,126 +29,84 @@ export const drawTable = (
   ctx.clearRect(0, 0, TABLE.width, TABLE.height);
   ctx.drawImage(tableBed, 0, 0, TABLE.width, TABLE.height);
 
-  if (aim.enabled && aim.point) drawAim(ctx, balls, aim);
   balls.filter((ball) => ball.active).sort((a, b) => a.id === 0 ? 1 : b.id === 0 ? -1 : 0).forEach((ball) => drawBall(ctx, ball));
   drawPocketDrops(ctx, pocketDrops, now);
 
   ctx.drawImage(tableSurround, 0, 0, TABLE.width, TABLE.height);
   drawPocketForeground(ctx, pocketDrops, now);
+  if (aim.enabled && aim.point) drawAim(ctx, balls, aim);
 };
 
 const drawAim = (ctx: CanvasRenderingContext2D, balls: Ball[], aim: AimState) => {
   const cue = balls.find((ball) => ball.id === 0 && ball.active);
   if (!cue || !aim.point) return;
-  const dx = aim.point.x - cue.x;
-  const dy = aim.point.y - cue.y;
-  const length = Math.hypot(dx, dy) || 1;
-  const nx = dx / length, ny = dy / length;
-  const prediction = predictAim(cue, balls, { x: nx, y: ny });
+  const angle = Math.atan2(aim.point.y - cue.y, aim.point.x - cue.x);
+  const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+  const r = TABLE.ballRadius;
+  const hit = traceShot(cue, direction, balls, [cue.id]);
+  if (!Number.isFinite(hit.distance)) return;
+  const ghost = { x: cue.x + direction.x * hit.distance, y: cue.y + direction.y * hit.distance };
+  const ivory = '#fff9e6';
+  const gold = '#ffda87';
+
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(TABLE.left - 2, TABLE.top - 2, TABLE.right - TABLE.left + 4, TABLE.bottom - TABLE.top + 4);
-  ctx.clip();
-  const guide = ctx.createLinearGradient(cue.x, cue.y, prediction.point.x, prediction.point.y);
-  guide.addColorStop(0, 'rgba(255,255,255,.95)');
-  guide.addColorStop(.72, 'rgba(222,247,233,.86)');
-  guide.addColorStop(1, 'rgba(222,247,233,.2)');
-  ctx.setLineDash([10, 7]); ctx.strokeStyle = guide; ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(cue.x + nx * (TABLE.ballRadius + 5), cue.y + ny * (TABLE.ballRadius + 5)); ctx.lineTo(prediction.point.x, prediction.point.y); ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.beginPath();
-  ctx.arc(prediction.point.x, prediction.point.y, TABLE.ballRadius + 2, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(210,243,213,.12)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(211,246,219,.85)';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  if (prediction.ball) {
-    const hitDx = prediction.ball.x - prediction.point.x;
-    const hitDy = prediction.ball.y - prediction.point.y;
-    const hitLength = Math.hypot(hitDx, hitDy) || 1;
-    const hitNx = hitDx / hitLength;
-    const hitNy = hitDy / hitLength;
-    const objectBallPath = raycastTable(prediction.ball, { x: hitNx, y: hitNy });
-    const projectionLength = Number.isFinite(objectBallPath.distance)
-      ? Math.max(TABLE.ballRadius + 6, objectBallPath.distance)
-      : Math.max(TABLE.width, TABLE.height);
-    const projectionEndX = prediction.ball.x + hitNx * projectionLength;
-    const projectionEndY = prediction.ball.y + hitNy * projectionLength;
-    ctx.setLineDash([8, 7]);
-    ctx.strokeStyle = 'rgba(249,207,111,.9)';
-    ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = '#001f18aa';
+  ctx.shadowBlur = 2;
+  const line = (from: Vec2, to: Vec2, color: string, opacity: number) => {
     ctx.beginPath();
-    ctx.moveTo(prediction.ball.x + hitNx * (TABLE.ballRadius + 3), prediction.ball.y + hitNy * (TABLE.ballRadius + 3));
-    ctx.lineTo(projectionEndX, projectionEndY);
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.globalAlpha = opacity;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.35;
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  };
+  const dot = (point: Vec2, radius: number, color: string) => {
     ctx.beginPath();
-    ctx.arc(projectionEndX, projectionEndY, 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(249,207,111,.82)';
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = color;
     ctx.fill();
-    ctx.beginPath();
-    ctx.arc(prediction.ball.x, prediction.ball.y, TABLE.ballRadius + 4, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(249,207,111,.72)';
-    ctx.lineWidth = 2;
+  };
+  if (hit.distance > r * 2 + 7) {
+    line({ x: cue.x + direction.x * (r + 4), y: cue.y + direction.y * (r + 4) },
+      { x: ghost.x - direction.x * r, y: ghost.y - direction.y * r }, ivory, .69);
+  }
+  // At very close range suppress overlapping circles, keeping the point of contact.
+  if (hit.distance >= 2 * r) {
+    dot(ghost, r, '#f1fff415');
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = '#f5fff6b8';
     ctx.stroke();
+    dot(ghost, 1.6, ivory);
   }
 
-  const pull = 32 + aim.power * 78;
-  const cueTipX = cue.x - nx * pull;
-  const cueTipY = cue.y - ny * pull;
-  if (cueImage.complete && cueImage.naturalWidth > 0) {
-    const cueWidth = 225;
-    const cueHeight = 17;
-    ctx.save();
-    ctx.translate(cueTipX, cueTipY);
-    ctx.rotate(Math.atan2(ny, nx));
-    ctx.shadowColor = 'rgba(0,0,0,.5)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 3;
-    ctx.drawImage(cueImage, -cueWidth, -cueHeight / 2, cueWidth, cueHeight);
-    ctx.restore();
-  } else {
-    const cueGradient = ctx.createLinearGradient(cueTipX, cueTipY, cue.x - nx * (pull + 150), cue.y - ny * (pull + 150));
-    cueGradient.addColorStop(0, '#f0ddbd'); cueGradient.addColorStop(.7, '#b66a32'); cueGradient.addColorStop(1, '#392318');
-    ctx.strokeStyle = cueGradient; ctx.lineWidth = 10; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(cueTipX, cueTipY); ctx.lineTo(cue.x - nx * (pull + 150), cue.y - ny * (pull + 150)); ctx.stroke();
-  }
-  ctx.restore();
-};
-
-const predictAim = (cue: Ball, balls: Ball[], direction: Vec2) => {
-  const radius = TABLE.ballRadius * 2;
-  let distance = Number.POSITIVE_INFINITY;
-  let hitBall: Ball | null = null;
-
-  for (const ball of balls) {
-    if (!ball.active || ball.id === 0) continue;
-    const offsetX = ball.x - cue.x;
-    const offsetY = ball.y - cue.y;
-    const projection = offsetX * direction.x + offsetY * direction.y;
-    if (projection <= 0) continue;
-    const perpendicularSquared = offsetX * offsetX + offsetY * offsetY - projection * projection;
-    if (perpendicularSquared > radius * radius) continue;
-    const entry = projection - Math.sqrt(Math.max(0, radius * radius - perpendicularSquared));
-    if (entry > 0 && entry < distance) {
-      distance = entry;
-      hitBall = ball;
+  if (hit.ball) {
+    const target = hit.ball;
+    const normal = Math.atan2(target.y - ghost.y, target.x - ghost.x);
+    const axis = { x: Math.cos(normal), y: Math.sin(normal) };
+    const path = traceShot(target, axis, balls, [cue.id, target.id]);
+    const contact = { x: target.x - axis.x * r, y: target.y - axis.y * r };
+    dot(contact, 2.5, gold);
+    if (Number.isFinite(path.distance)) {
+      // Continue to the surface of a blocking ball or cushion, never through it.
+      const end = path.distance + (path.pocket ? 0 : r);
+      if (end > r + 6) {
+        const stop = { x: target.x + axis.x * end, y: target.y + axis.y * end };
+        line({ x: target.x + axis.x * (r + 2), y: target.y + axis.y * (r + 2) }, stop, gold, .92);
+        dot(stop, 2.4, gold);
+      }
     }
   }
+  ctx.restore();
 
-  const tableHit = raycastTable(cue, direction);
-  if (tableHit.distance < distance) {
-    distance = tableHit.distance;
-    hitBall = null;
-  }
-  if (!Number.isFinite(distance)) distance = 520;
-  return {
-    point: { x: cue.x + direction.x * distance, y: cue.y + direction.y * distance },
-    ball: hitBall,
-  };
+  // Preserve the power curve but compress the visual backswing at a rail.
+  const rearX = direction.x > 0 ? cue.x : TABLE.width - cue.x;
+  const rearY = direction.y > 0 ? cue.y : TABLE.height - cue.y;
+  const room = Math.min(rearX / Math.abs(direction.x), rearY / Math.abs(direction.y));
+  const pull = r + 5 + aim.power * Math.min(67, Math.max(0, room - r - 40));
+  drawCue(ctx, cue.x - direction.x * pull, cue.y - direction.y * pull, angle, balls);
 };
 
 const drawBall = (
@@ -235,7 +193,7 @@ const drawPocketForeground = (ctx: CanvasRenderingContext2D, effects: PocketDrop
     ctx.strokeStyle = '#e3a65b';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(effect.pocket.x, effect.pocket.y, TABLE.pocketRadius + 4 + pulse * 2.4, 0, Math.PI * 2);
+    ctx.arc(effect.pocket.x, effect.pocket.y, (effect.pocket.y === TABLE.centerY ? TABLE.sideRadius : TABLE.cornerRadius) + pulse * 2.4, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }

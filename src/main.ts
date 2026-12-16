@@ -8,7 +8,7 @@ import { createGameState, remainingFor, resolveShot } from './game/rules';
 import { canvasViewToClientPoint, canvasViewToTablePoint, clientToLocalPoint, tablePointToCanvasView } from './game/input-coordinates';
 import type { Ball, CueContact, GameMode, GameState, PlayerInfo, Snapshot, Vec2 } from './game/types';
 
-const PROTOCOL_VERSION = 9;
+const PROTOCOL_VERSION = 10;
 const NICKNAME_PREFIXES = ['清风', '星河', '赤焰', '青竹', '飞鱼', '月影', '闪电', '云雀'];
 const NICKNAME_SUFFIXES = ['球手', '猎手', '大师', '小将', '先锋', '玩家', '神杆', '新星'];
 
@@ -36,8 +36,11 @@ app.innerHTML = `
           <div class="turn" id="turn-label" role="status"></div>
         </div>
         <div class="utility-actions">
-          <button class="icon-button" id="sound-button" aria-label="关闭声音" title="声音">
+          <button class="icon-button" id="sound-button" aria-label="关闭击球音效" title="击球音效">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path class="waves" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="slash" d="m17 10 5 5m0-5-5 5"/></svg>
+          </button>
+          <button class="icon-button" id="music-button" aria-label="背景音乐">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 17.5V6l12-3v12M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/><path class="slash" d="M3 3l18 18"/></svg>
           </button>
           <button class="icon-button" id="rules-button" aria-label="查看规则" title="中八规则">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
@@ -319,6 +322,7 @@ function beginGame(nextMode: GameMode) {
   clearPendingShot();
   clearPocketFeedback(true);
   mode = nextMode;
+  syncMusic();
   game = createGameState(nextMode);
   players = defaultPlayers();
   const nickname = currentNickname();
@@ -1164,6 +1168,7 @@ function closeSocket() {
 
 function returnToLobby() {
   closeSocket(); mode = null; connectionLost = false; resetShotControls(); clearPocketFeedback(true);
+  syncMusic();
   document.body.classList.remove('landscape-game');
   void leaveImmersiveMode();
   elements.waiting.classList.add('hidden'); elements.rules.classList.add('hidden'); elements.result.classList.add('hidden'); elements.lobby.classList.remove('hidden');
@@ -1190,10 +1195,48 @@ document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => 
 byId('create-room').addEventListener('click', () => { void enterImmersiveMode(); void connect('create'); });
 byId('join-room').addEventListener('click', () => { void enterImmersiveMode(); void connect('join'); });
 byId('rules-button').addEventListener('click', () => elements.rules.classList.remove('hidden'));
+// The track is mastered quieter than the effects, including on mobile
+// browsers that ignore HTMLMediaElement.volume.
+const music = new Audio();
+music.loop = true;
+music.preload = 'none';
+music.src = '/assets/sounds/after-hours.m4a';
+const musicButton = byId('music-button');
+let musicEnabled = poolAudio.isEnabled();
+try {
+  const saved = localStorage.getItem('zhongba-music');
+  if (saved !== null) musicEnabled = saved === 'on';
+} catch { /* Private browsing can disable storage. */ }
+
+function syncMusic() {
+  const label = musicEnabled ? '关闭背景音乐' : '开启背景音乐';
+  musicButton.title = label;
+  musicButton.setAttribute('aria-label', label);
+  musicButton.setAttribute('aria-pressed', String(musicEnabled));
+  if (!musicEnabled || !mode || document.hidden) {
+    music.pause();
+    return;
+  }
+  if (music.paused) void music.play().catch((error) => {
+    if (error.name === 'AbortError' || !mode || document.hidden || !musicEnabled) return;
+    // Online joins may finish after the initial gesture has expired.
+    musicEnabled = false;
+    syncMusic();
+    if (error.name !== 'NotAllowedError') flashStatus('背景音乐未能播放，请稍后重试');
+  });
+}
+musicButton.addEventListener('click', () => {
+  musicEnabled = !musicEnabled;
+  try { localStorage.setItem('zhongba-music', musicEnabled ? 'on' : 'off'); } catch { /* session only */ }
+  syncMusic();
+});
+document.addEventListener('visibilitychange', syncMusic);
+syncMusic();
+
 const soundButton = byId('sound-button');
 const updateSoundButton = (enabled: boolean) => {
   soundButton.classList.toggle('muted', !enabled);
-  soundButton.setAttribute('aria-label', enabled ? '关闭声音' : '开启声音');
+  soundButton.setAttribute('aria-label', enabled ? '关闭击球音效' : '开启击球音效');
   soundButton.setAttribute('aria-pressed', String(enabled));
 };
 updateSoundButton(poolAudio.isEnabled());
